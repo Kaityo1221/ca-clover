@@ -426,7 +426,7 @@ function suzukiStartFire(){
  video.addEventListener("error",()=>{if(epoch===suzukiEpoch)suzukiFireLayer.classList.remove("sz-video-playing")},{once:true});
  suzukiFireLayer.appendChild(video);suzukiFireLayer.hidden=false;suzukiHideIntro();
  try{video.playbackRate=1;const play=video.play();if(play&&play.catch)play.catch(()=>{if(epoch===suzukiEpoch)suzukiFireLayer.classList.remove("sz-video-playing")})}catch(_){}
- suzukiLater(()=>{label.hidden=true},2450);
+ suzukiLater(()=>{label.remove()},2450);
  suzukiLater(suzukiFinish,3400);
 }
 function suzukiRitualTap(){
@@ -438,18 +438,20 @@ function suzukiRitualTap(){
  const epoch=suzukiEpoch;
  const retry=()=>{if(epoch!==suzukiEpoch||window.CASuzukiMedalState.phase!=="roar_wait")return;window.CASuzukiMedalState.phase="clean_complete";suzukiTaps=2;suzukiIntroBack.dataset.taps="2";suzukiTapBtn.textContent="タップ 2 / 3";suzukiTapBtn.disabled=false;suzukiTapStatus.textContent="もう一度タップ"};
  if(!c||!suzukiBuffers.roar||!suzukiBuffers.fire){retry();return}
- suzukiLater(retry,1500);
+ const gate=suzukiLater(retry,1500);
+ const clearGate=()=>{clearTimeout(gate);suzukiTimers.delete(gate)};
  Promise.resolve(c.resume()).then(()=>{
+  if(!suzukiTimers.has(gate))return;clearGate();
   if(epoch!==suzukiEpoch||window.CASuzukiMedalState.phase!=="roar_wait")return;
   suzukiRoarSource=suzukiPlayBuffer("roar",false);
   if(!suzukiRoarSource){retry();return}
   window.CASuzukiMedalState.phase="roar";suzukiLater(suzukiStartFire,700);
- }).catch(retry);
+ }).catch(()=>{if(!suzukiTimers.has(gate))return;clearGate();retry()});
 }
 suzukiTapBtn.addEventListener("click",suzukiRitualTap);
 suzukiIntroBack.addEventListener("click",e=>{if(!e.target.closest("button"))suzukiRitualTap()});
 document.getElementById("suzukiSkipBtn").addEventListener("click",suzukiFinish);
-window.addEventListener("pagehide",()=>{if(!["idle","burned"].includes(window.CASuzukiMedalState.phase))stopSuzukiIntro()});
+window.addEventListener("pagehide",()=>{if(!["idle","burned"].includes(window.CASuzukiMedalState.phase))closeStampModal()});
 function startSuzukiIntro(ca){
  stopSuzukiIntro();if(!isSuzukiSpecial(ca)||!ca.collection)return;
  window.CASuzukiMedalState.phase="clean_complete";suzukiUnlockAudio();suzukiPrepareAudio();
