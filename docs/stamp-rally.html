@@ -142,9 +142,9 @@ body.medal-filter-open{overflow:hidden}
 #suzukiCleanBtn[hidden]{display:none!important}
 #suzukiCleanBtn{display:block;margin:8px auto 0;padding:10px 20px;min-height:44px;border:1px solid #c8a96a;border-radius:999px;background:#fffaf0;color:#5a4528;font:inherit;font-size:14px;font-weight:850;cursor:pointer}
 #suzukiCleanBtn:disabled{color:#537b45;border-color:#d5e3ce;background:#eef5e9;cursor:default}
-#stampModalBack.suzuki-scrubbing .stamp3d.show::after,#stampModalBack.suzuki-scrubbing .stampzoom:not(.hidden)::after{content:"🧹";position:absolute;left:50%;top:57%;font-size:58px;line-height:1;z-index:6;pointer-events:none;filter:drop-shadow(0 4px 5px #39231655);animation:suzukiScrubSweep 1.8s ease-in-out both}
-@keyframes suzukiScrubSweep{0%{opacity:0;transform:translate(-50%,-50%) translateX(-72px) rotate(-22deg)}8%{opacity:1}17%{transform:translate(-50%,-50%) translateX(72px) rotate(18deg)}33%{transform:translate(-50%,-50%) translateX(-72px) rotate(-22deg)}50%{transform:translate(-50%,-50%) translateX(72px) rotate(18deg)}67%{transform:translate(-50%,-50%) translateX(-72px) rotate(-22deg)}83%{transform:translate(-50%,-50%) translateX(72px) rotate(18deg);opacity:1}100%{transform:translate(-50%,-50%) translateX(72px) rotate(18deg);opacity:0}}
-@media(prefers-reduced-motion:reduce){#stampModalBack.suzuki-scrubbing .stamp3d.show::after,#stampModalBack.suzuki-scrubbing .stampzoom:not(.hidden)::after{animation:none;transform:translate(-50%,-50%)}}
+#suzukiScrubLayer[hidden]{display:none!important}
+#suzukiScrubLayer{position:fixed;inset:0;display:block;z-index:1000;pointer-events:none;overflow:hidden}
+#suzukiScrubBroom{position:absolute;left:0;top:0;width:84px;height:84px;display:block;overflow:visible;pointer-events:none;filter:drop-shadow(0 3px 4px #39231688);will-change:transform}
 #suzukiFireLayer{position:fixed;inset:0;z-index:145;overflow:hidden;pointer-events:auto;isolation:isolate;background:#000;border-radius:0}
 #suzukiFireLayer .sz-forge-label{position:absolute;inset:0;display:grid;place-items:center;z-index:4;color:#ffe2ba;font-weight:900;font-size:20px;letter-spacing:.15em;text-shadow:0 2px 12px #000;pointer-events:none}
 #suzukiFireLayer .sz-flame{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 83%,#fff3a7 0%,#ff9d25 18%,#e9360c 39%,rgba(117,15,0,.55) 60%,transparent 75%);mix-blend-mode:screen;animation:suzukiRecoveredFire 2.7s ease-in-out both}
@@ -213,6 +213,15 @@ body.medal-filter-open{overflow:hidden}
     <p id="stampZoomArea" class="stampzoomarea"></p>
     <div id="stampDesignControls"></div>
   </section>
+</div>
+<div id="suzukiScrubLayer" hidden aria-hidden="true">
+ <svg id="suzukiScrubBroom" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
+  <path d="M47 49 69 8" stroke="#56371c" stroke-width="9" stroke-linecap="round"/>
+  <path d="M47 49 69 8" stroke="#d39a56" stroke-width="5" stroke-linecap="round"/>
+  <path d="M36 39Q43 37 53 49L52 57 36 80 8 66 25 44Z" fill="#edc061" stroke="#69471e" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M25 44 49 57" stroke="#b35c31" stroke-width="6" stroke-linecap="round"/>
+  <path d="M20 52 12 65M27 56 20 70M35 60 28 74M43 64 36 78" stroke="#9e702e" stroke-width="2.3" stroke-linecap="round"/>
+ </svg>
 </div>
 <audio id="suzukiHeartbeatAudio" preload="auto" aria-hidden="true" style="display:none">
  <source src="https://upload.wikimedia.org/wikipedia/commons/transcoded/7/72/HROgg.ogg/HROgg.ogg.mp3" type="audio/mpeg">
@@ -288,6 +297,9 @@ const suzukiTapControls=document.getElementById("suzukiTapControls");
 const suzukiTapBtn=document.getElementById("suzukiTapBtn");
 const suzukiTapStatus=document.getElementById("suzukiTapStatus");
 const suzukiCleanBtn=document.getElementById("suzukiCleanBtn");
+const suzukiScrubLayer=document.getElementById("suzukiScrubLayer");
+const suzukiScrubBroom=document.getElementById("suzukiScrubBroom");
+let suzukiScrubFrame=null;
 const suzukiFireLayer=document.createElement("div");
 suzukiFireLayer.id="suzukiFireLayer";suzukiFireLayer.hidden=true;suzukiFireLayer.setAttribute("aria-hidden","true");
 document.body.appendChild(suzukiFireLayer);
@@ -413,12 +425,37 @@ function suzukiStopSounds(){
  for(const src of [suzukiRoarSource,suzukiFireSource]){if(src)try{src.stop()}catch(_){}}
  suzukiRoarSource=null;suzukiFireSource=null;
 }
+function suzukiStopScrubVisual(){
+ if(suzukiScrubFrame!==null)cancelAnimationFrame(suzukiScrubFrame);
+ suzukiScrubFrame=null;suzukiScrubLayer.hidden=true;
+ suzukiScrubBroom.style.transform="";
+}
+function suzukiStartScrubVisual(){
+ suzukiStopScrubVisual();
+ const epoch=suzukiEpoch,duration=2400,started=performance.now();
+ const position=now=>{
+  const rect=stamp3d.classList.contains("show")?stamp3d.getBoundingClientRect():stampZoom2D.getBoundingClientRect();
+  const fallback=stampZoom2D.getBoundingClientRect();
+  const r=rect.width>0&&rect.height>0?rect:fallback;
+  if(r.width<=0||r.height<=0)return;
+  const progress=Math.max(0,Math.min(1,(now-started)/duration));
+  const sweep=-Math.cos(progress*Math.PI*6);
+  const x=r.left+r.width*.5+sweep*r.width*.31-42,y=r.top+r.height*.58-42;
+  suzukiScrubBroom.style.transform="translate3d("+x+"px,"+y+"px,0) rotate("+(sweep*18)+"deg)";
+ };
+ suzukiScrubLayer.hidden=false;position(started);
+ const frame=now=>{
+  if(epoch!==suzukiEpoch||window.CASuzukiMedalState.phase!=="cleaning"){suzukiStopScrubVisual();return}
+  position(now);suzukiScrubFrame=requestAnimationFrame(frame);
+ };
+ suzukiScrubFrame=requestAnimationFrame(frame);
+}
 function stopSuzukiIntro(){
  suzukiEpoch++;if(suzukiIntroTimer)clearTimeout(suzukiIntroTimer);suzukiIntroTimer=null;
  for(const id of suzukiTimers)clearTimeout(id);suzukiTimers.clear();
  suzukiHideIntro();suzukiClearFire();suzukiStopSounds();
  suzukiTaps=0;window.CASuzukiMedalState.phase="idle";suzukiBuffers={};suzukiAudioLoads={};
- stampModalBack.classList.remove("suzuki-scrubbing");
+ suzukiStopScrubVisual();
  suzukiCleanBtn.hidden=true;suzukiCleanBtn.disabled=false;suzukiCleanBtn.textContent="煤をお掃除";suzukiCleanBtn.onclick=null;
  if(suzukiAudioContext){try{void suzukiAudioContext.close().catch(()=>{})}catch(_){}suzukiAudioContext=null}
 }
@@ -1500,16 +1537,16 @@ async function load(){
      if(suzukiPhase==="burned")suzukiCleanBtn.onclick=()=>{
       if(!isSuzukiSpecial(selectedCa)||!selectedCa.collection||window.CASuzukiMedalState.phase!=="burned")return;
       window.CASuzukiMedalState.phase="cleaning";suzukiCleanBtn.disabled=true;suzukiCleanBtn.textContent="お掃除中...";suzukiCleanBtn.onclick=null;
-      stampModalBack.classList.add("suzuki-scrubbing");
+      suzukiStartScrubVisual();
       const epoch=suzukiEpoch;
       suzukiLater(()=>{
        if(epoch!==suzukiEpoch||!isSuzukiSpecial(selectedCa)||!selectedCa.collection||window.CASuzukiMedalState.phase!=="cleaning")return;
-       stampModalBack.classList.remove("suzuki-scrubbing");window.CASuzukiMedalState.phase="cleaned";
+       suzukiStopScrubVisual();window.CASuzukiMedalState.phase="cleaned";
        // Visual-only change. Never rerun acquisition, exchange, or profile requests.
        void mountStampMedal3D(selectedDesign,src,c.avatar_url||"",engravingLines,{suzukiBurned:false,gachiMonFaceFit,communityId:c.id}).then(()=>{
         if(epoch===suzukiEpoch&&window.CASuzukiMedalState.phase==="cleaned")suzukiCleanBtn.textContent="お掃除完了！";
        });
-      },1850);
+      },2450);
      };
     }
    }else unmountStampMedal3D();
