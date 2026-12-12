@@ -141,6 +141,10 @@ body.medal-filter-open{overflow:hidden}
 #suzukiSkipBtn{font-size:12px!important;background:transparent!important}
 #suzukiFireLayer{position:fixed;z-index:145;overflow:hidden;pointer-events:none;isolation:isolate;border-radius:28px}
 #suzukiFireLayer .sz-flame{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 83%,#fff3a7 0%,#ff9d25 18%,#e9360c 39%,rgba(117,15,0,.55) 60%,transparent 75%);mix-blend-mode:screen;animation:suzukiRecoveredFire 2.7s ease-in-out both}
+#suzukiFireLayer .sz-original-vfx{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;mix-blend-mode:screen;pointer-events:none;opacity:0;z-index:2}
+#suzukiFireLayer.sz-video-playing .sz-original-vfx{animation:szOriginalVideo 4s ease both}
+#suzukiFireLayer.sz-video-playing .sz-flame{visibility:hidden}
+@keyframes szOriginalVideo{0%{opacity:0}8%{opacity:.9}46%{opacity:1}84%{opacity:.55}100%{opacity:0}}
 #suzukiFireLayer .sz-smoke{position:absolute;inset:5%;background:radial-gradient(ellipse,rgba(26,19,17,.72),transparent 70%);animation:suzukiRecoveredSmoke 3.3s ease-out both}
 #suzukiFireLayer .sz-spark{position:absolute;left:50%;top:75%;width:5px;height:5px;border-radius:100%;background:#ffd070;box-shadow:0 0 10px #ff631a;animation:suzukiRecoveredSpark 1.6s ease-out var(--delay) both}
 @keyframes suzukiRecoveredShake{0%,100%{translate:0 0}20%{translate:5px 4px}40%{translate:-5px -4px}60%{translate:4px -2px}80%{translate:-2px 2px}}
@@ -360,10 +364,14 @@ function suzukiHideIntro(){
  suzukiIntroBack.classList.remove("show","suzukihold");suzukiIntroBack.removeAttribute("data-taps");suzukiTapControls.hidden=true;
  try{suzukiHeartbeatAudio.pause();suzukiHeartbeatAudio.currentTime=0}catch(_){}
 }
+function suzukiClearFire(){
+ suzukiFireLayer.querySelectorAll("video").forEach(v=>{try{v.pause();v.removeAttribute("src");v.load()}catch(_){}});
+ suzukiFireLayer.classList.remove("sz-video-playing");suzukiFireLayer.hidden=true;suzukiFireLayer.replaceChildren();
+}
 function stopSuzukiIntro(){
  suzukiEpoch++;if(suzukiIntroTimer)clearTimeout(suzukiIntroTimer);suzukiIntroTimer=null;
  for(const id of suzukiTimers)clearTimeout(id);suzukiTimers.clear();
- suzukiHideIntro();suzukiFireLayer.hidden=true;suzukiFireLayer.replaceChildren();
+ suzukiHideIntro();suzukiClearFire();
  suzukiTaps=0;suzukiCleanReady=false;window.CASuzukiMedalState.phase="idle";
  if(suzukiAudioContext){try{void suzukiAudioContext.close().catch(()=>{})}catch(_){}suzukiAudioContext=null}
 }
@@ -396,9 +404,18 @@ function suzukiStartFire(){
  suzukiFireLayer.style.left=rect.left+"px";suzukiFireLayer.style.top=rect.top+"px";suzukiFireLayer.style.width=rect.width+"px";suzukiFireLayer.style.height=rect.height+"px";
  const flame=document.createElement("div");flame.className="sz-flame";const smoke=document.createElement("div");smoke.className="sz-smoke";suzukiFireLayer.replaceChildren(flame,smoke);
  for(let i=0;i<20;i++){const p=document.createElement("span");p.className="sz-spark";p.style.setProperty("--x",((i%7)-3)*38+"px");p.style.setProperty("--y",(-65-i%5*32)+"px");p.style.setProperty("--delay",(i%8)*.12+"s");suzukiFireLayer.appendChild(p)}
- suzukiFireLayer.hidden=false;suzukiSound("fire");
- suzukiLater(()=>{window.CASuzukiMedalState.phase="burned";try{window.CAStampRallyMedalBridge?.rerenderSuzuki()}catch(_){}},2700);
- suzukiLater(()=>{suzukiFireLayer.hidden=true;suzukiFireLayer.replaceChildren();if(suzukiAudioContext){try{void suzukiAudioContext.close().catch(()=>{})}catch(_){}suzukiAudioContext=null}},4200);
+ const video=document.createElement("video");
+ video.className="sz-original-vfx";video.muted=true;video.defaultMuted=true;video.playsInline=true;video.preload="auto";
+ video.setAttribute("muted","");video.setAttribute("playsinline","");video.setAttribute("webkit-playsinline","");
+ video.src="./suzuki-special/dragon-fire-vfx.mp4?v=20260923-2202";
+ const epoch=suzukiEpoch;
+ video.addEventListener("playing",()=>{if(epoch===suzukiEpoch&&!suzukiFireLayer.hidden)suzukiFireLayer.classList.add("sz-video-playing")},{once:true});
+ video.addEventListener("error",()=>{if(epoch===suzukiEpoch)suzukiFireLayer.classList.remove("sz-video-playing")},{once:true});
+ suzukiFireLayer.appendChild(video);suzukiFireLayer.hidden=false;
+ try{video.playbackRate=1.15;const play=video.play();if(play&&play.catch)play.catch(()=>{if(epoch===suzukiEpoch)suzukiFireLayer.classList.remove("sz-video-playing")})}catch(_){}
+ suzukiSound("fire");
+ suzukiLater(()=>{window.CASuzukiMedalState.phase="burned";try{window.CAStampRallyMedalBridge?.rerenderSuzuki()}catch(_){}},3200);
+ suzukiLater(()=>{suzukiClearFire();if(suzukiAudioContext){try{void suzukiAudioContext.close().catch(()=>{})}catch(_){}suzukiAudioContext=null}},5000);
 }
 function suzukiReveal(){
  suzukiHideIntro();const began=Date.now();
