@@ -139,6 +139,9 @@ body.medal-filter-open{overflow:hidden}
 #suzukiTapControls[hidden],#suzukiFireLayer[hidden]{display:none!important}
 #suzukiTapControls button{display:block;margin:12px auto;padding:12px 24px;border:1px solid #865248;border-radius:12px;background:#32130f;color:#ffe4cb;font:inherit;min-height:44px}
 #suzukiSkipBtn{font-size:12px!important;background:transparent!important}
+#suzukiCleanBtn[hidden]{display:none!important}
+#suzukiCleanBtn{display:block;margin:8px auto 0;padding:10px 20px;min-height:44px;border:1px solid #c8a96a;border-radius:999px;background:#fffaf0;color:#5a4528;font:inherit;font-size:14px;font-weight:850;cursor:pointer}
+#suzukiCleanBtn:disabled{color:#537b45;border-color:#d5e3ce;background:#eef5e9;cursor:default}
 #suzukiFireLayer{position:fixed;inset:0;z-index:145;overflow:hidden;pointer-events:auto;isolation:isolate;background:#000;border-radius:0}
 #suzukiFireLayer .sz-forge-label{position:absolute;inset:0;display:grid;place-items:center;z-index:4;color:#ffe2ba;font-weight:900;font-size:20px;letter-spacing:.15em;text-shadow:0 2px 12px #000;pointer-events:none}
 #suzukiFireLayer .sz-flame{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 83%,#fff3a7 0%,#ff9d25 18%,#e9360c 39%,rgba(117,15,0,.55) 60%,transparent 75%);mix-blend-mode:screen;animation:suzukiRecoveredFire 2.7s ease-in-out both}
@@ -201,6 +204,7 @@ body.medal-filter-open{overflow:hidden}
     </div>
     <div id="stamp3d" class="stamp3d" aria-label="3Dメダル"></div>
     <div id="stampZoom2D" class="stampzoom"><div class="medalinner"><span class="fallback">🍀</span><img id="stampZoomImg" alt=""></div></div>
+    <button id="suzukiCleanBtn" type="button" hidden>煤をお掃除</button>
     <div id="stampDesignQuickNav" class="stamp-design-quick" aria-label="メダルデザイン切り替え" hidden></div>
     <h2 id="stampZoomTitle" class="stampzoomtitle"></h2>
     <p id="stampZoomArea" class="stampzoomarea"></p>
@@ -279,6 +283,7 @@ const suzukiTimers=new Set();
 const suzukiTapControls=document.getElementById("suzukiTapControls");
 const suzukiTapBtn=document.getElementById("suzukiTapBtn");
 const suzukiTapStatus=document.getElementById("suzukiTapStatus");
+const suzukiCleanBtn=document.getElementById("suzukiCleanBtn");
 const suzukiFireLayer=document.createElement("div");
 suzukiFireLayer.id="suzukiFireLayer";suzukiFireLayer.hidden=true;suzukiFireLayer.setAttribute("aria-hidden","true");
 document.body.appendChild(suzukiFireLayer);
@@ -381,6 +386,7 @@ function stopSuzukiIntro(){
  for(const id of suzukiTimers)clearTimeout(id);suzukiTimers.clear();
  suzukiHideIntro();suzukiClearFire();suzukiStopSounds();
  suzukiTaps=0;window.CASuzukiMedalState.phase="idle";suzukiBuffers={};suzukiAudioLoads={};
+ suzukiCleanBtn.hidden=true;suzukiCleanBtn.disabled=false;suzukiCleanBtn.textContent="煤をお掃除";suzukiCleanBtn.onclick=null;
  if(suzukiAudioContext){try{void suzukiAudioContext.close().catch(()=>{})}catch(_){}suzukiAudioContext=null}
 }
 function suzukiUnlockAudio(){
@@ -451,7 +457,7 @@ function suzukiRitualTap(){
 suzukiTapBtn.addEventListener("click",suzukiRitualTap);
 suzukiIntroBack.addEventListener("click",e=>{if(!e.target.closest("button"))suzukiRitualTap()});
 document.getElementById("suzukiSkipBtn").addEventListener("click",suzukiFinish);
-window.addEventListener("pagehide",()=>{if(!["idle","burned"].includes(window.CASuzukiMedalState.phase))closeStampModal()});
+window.addEventListener("pagehide",()=>{if(!["idle","burned","cleaned"].includes(window.CASuzukiMedalState.phase))closeStampModal()});
 function startSuzukiIntro(ca){
  stopSuzukiIntro();if(!isSuzukiSpecial(ca)||!ca.collection)return;
  window.CASuzukiMedalState.phase="clean_complete";suzukiUnlockAudio();suzukiPrepareAudio();
@@ -1439,6 +1445,7 @@ async function load(){
    if(src)stampZoomImg.src=src;
    else stampZoomImg.removeAttribute("src");
    window.CACommunityIcon.bind(stampModalBack);
+   suzukiCleanBtn.hidden=true;suzukiCleanBtn.onclick=null;
    if(selectedCa&&(selectedCa.collection||isAdminCatalogMode)){
     const engravingLines=isAdminCatalogMode
      ?[selectedCa.trainer_name,selectedCa.ca_level||"CA",prefectureEnglishLabel(c.prefecture),"SAMPLE"]
@@ -1449,9 +1456,20 @@ async function load(){
       engravingDate(selectedCa.collection.first_acquired_at)
      ];
     const suzukiSpecial=!isAdminCatalogMode&&isSuzukiSpecial(selectedCa);
-    const suzukiBurned=suzukiSpecial&&window.CASuzukiMedalState?.phase==="burned";
-    if(suzukiSpecial&&!suzukiBurned)unmountStampMedal3D();
+    const suzukiPhase=window.CASuzukiMedalState?.phase;
+    const suzukiBurned=suzukiSpecial&&suzukiPhase==="burned";
+    const suzukiCleaned=suzukiSpecial&&suzukiPhase==="cleaned";
+    if(suzukiSpecial&&!suzukiBurned&&!suzukiCleaned)unmountStampMedal3D();
     else void mountStampMedal3D(selectedDesign,src,c.avatar_url||"",engravingLines,{suzukiBurned,gachiMonFaceFit,communityId:c.id});
+    if(suzukiBurned||suzukiCleaned){
+     suzukiCleanBtn.hidden=false;suzukiCleanBtn.disabled=suzukiCleaned;suzukiCleanBtn.textContent=suzukiCleaned?"お掃除完了！":"煤をお掃除";
+     if(suzukiBurned)suzukiCleanBtn.onclick=()=>{
+      if(!isSuzukiSpecial(selectedCa)||!selectedCa.collection||window.CASuzukiMedalState.phase!=="burned")return;
+      window.CASuzukiMedalState.phase="cleaned";suzukiCleanBtn.disabled=true;suzukiCleanBtn.textContent="お掃除完了！";suzukiCleanBtn.onclick=null;
+      // Visual-only change. Never rerun acquisition, exchange, or profile requests.
+      void mountStampMedal3D(selectedDesign,src,c.avatar_url||"",engravingLines,{suzukiBurned:false,gachiMonFaceFit,communityId:c.id});
+     };
+    }
    }else unmountStampMedal3D();
 
   const caButtons=c.cas.map(x=>'<button type="button" class="btn '+(selectedCa&&selectedCa.id===x.id?"":"line")+'" data-modal-ca="'+esc(x.id)+'" style="font-size:10px;padding:8px 10px">'+esc(x.ca_level||"CA")+' ・ '+esc(x.trainer_name)+'</button>').join("");
