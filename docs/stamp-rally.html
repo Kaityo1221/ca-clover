@@ -127,6 +127,28 @@ body.medal-filter-open{overflow:hidden}
 .medal-tools-reset{background:#fff;border:1px solid #a5c19c;color:#3d6c3f}
 .medal-tools-apply{background:#3b783e;border:1px solid #3b783e;color:#fff}
 @media(max-width:359px){.medal-tools{right:10px}.medal-tools-fab{min-height:48px;padding:10px 14px;font-size:14px}.medal-tools-filter{grid-template-columns:1fr;gap:4px}}
+
+/* SuzukiPM ritual recovery -- 20261212 */
+.suzukiintroback.show.suzukihold{animation:none;opacity:1}
+.suzukiintroback.suzukihold .suzukiline1,.suzukiintroback.suzukihold .suzukiline2{display:none}
+.suzukiintroback.suzukihold .suzukisigil{animation:none;transition:transform .35s ease,filter .35s ease}
+.suzukiintroback.suzukihold[data-taps="1"] .suzukisigil{transform:scale(1.04);filter:brightness(1.25)}
+.suzukiintroback.suzukihold[data-taps="2"] .suzukisigil{transform:scale(1.10);filter:brightness(1.6)}
+.suzukiintroback.suzukihold[data-taps="3"] .suzukisigil{transform:scale(1.18);filter:brightness(1.8);animation:suzukiRecoveredShake .75s ease-out}
+#suzukiTapControls{position:relative;z-index:2;margin-top:20px;color:#cba79b;text-align:center}
+#suzukiTapControls[hidden],#suzukiFireLayer[hidden]{display:none!important}
+#suzukiTapControls button{display:block;margin:12px auto;padding:12px 24px;border:1px solid #865248;border-radius:12px;background:#32130f;color:#ffe4cb;font:inherit;min-height:44px}
+#suzukiSkipBtn{font-size:12px!important;background:transparent!important}
+#suzukiFireLayer{position:fixed;z-index:145;overflow:hidden;pointer-events:none;isolation:isolate;border-radius:28px}
+#suzukiFireLayer .sz-flame{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 83%,#fff3a7 0%,#ff9d25 18%,#e9360c 39%,rgba(117,15,0,.55) 60%,transparent 75%);mix-blend-mode:screen;animation:suzukiRecoveredFire 2.7s ease-in-out both}
+#suzukiFireLayer .sz-smoke{position:absolute;inset:5%;background:radial-gradient(ellipse,rgba(26,19,17,.72),transparent 70%);animation:suzukiRecoveredSmoke 3.3s ease-out both}
+#suzukiFireLayer .sz-spark{position:absolute;left:50%;top:75%;width:5px;height:5px;border-radius:100%;background:#ffd070;box-shadow:0 0 10px #ff631a;animation:suzukiRecoveredSpark 1.6s ease-out var(--delay) both}
+@keyframes suzukiRecoveredShake{0%,100%{translate:0 0}20%{translate:5px 4px}40%{translate:-5px -4px}60%{translate:4px -2px}80%{translate:-2px 2px}}
+@keyframes suzukiRecoveredFire{0%{opacity:0;transform:translateY(75%) scale(.8)}25%{opacity:.94}55%{opacity:.85;transform:translateY(-8%) scale(1.2)}100%{opacity:0;transform:translateY(-38%) scale(1.3)}}
+@keyframes suzukiRecoveredSmoke{0%,25%{opacity:0;transform:translateY(25%) scale(.7)}65%{opacity:.75}100%{opacity:0;transform:translateY(-45%) scale(1.4)}}
+@keyframes suzukiRecoveredSpark{0%{opacity:0;transform:translate(0,0)}20%{opacity:1}100%{opacity:0;transform:translate(var(--x),var(--y)) scale(.2)}}
+@media(prefers-reduced-motion:reduce){#suzukiFireLayer *, .suzukiintroback.suzukihold .suzukisigil{animation:none!important;transition:none!important}#suzukiFireLayer .sz-flame{opacity:.28}}
+
 </style>
 <link rel="stylesheet" href="./clover-global-home.css?v=20261113-home1">
 </head>
@@ -199,6 +221,7 @@ body.medal-filter-open{overflow:hidden}
   </div>
   <div class="suzukiline1">覚者よ、よくきた。</div>
   <div class="suzukiline2">お前の心臓と引き換えに、<br>この紋章を授けよう。</div>
+  <div id="suzukiTapControls" hidden><div id="suzukiTapStatus" aria-live="polite">紋章を呼び覚ませ</div><button id="suzukiTapBtn" type="button">タップ 0 / 3</button><button id="suzukiSkipBtn" type="button">演出をスキップ</button></div>
  </div></div>
 </div>
 <script>
@@ -244,6 +267,15 @@ const stampMessagePop=document.getElementById("stampMessagePop");
 const suzukiIntroBack=document.getElementById("suzukiIntroBack");
 const suzukiHeartbeatAudio=document.getElementById("suzukiHeartbeatAudio");
 let suzukiIntroTimer=null;
+let suzukiEpoch=0,suzukiTaps=0,suzukiCleanReady=false,suzukiAudioContext=null;
+const suzukiTimers=new Set();
+const suzukiTapControls=document.getElementById("suzukiTapControls");
+const suzukiTapBtn=document.getElementById("suzukiTapBtn");
+const suzukiTapStatus=document.getElementById("suzukiTapStatus");
+const suzukiFireLayer=document.createElement("div");
+suzukiFireLayer.id="suzukiFireLayer";suzukiFireLayer.hidden=true;suzukiFireLayer.setAttribute("aria-hidden","true");
+document.body.appendChild(suzukiFireLayer);
+window.CASuzukiMedalState={phase:"idle"};
 let stampCommunityById=new Map();
 let currentUserId=null;
 let stamp3dCleanup=null;
@@ -321,30 +353,74 @@ function hideStampMessage(){
 function isSuzukiSpecial(ca){
  return !!(ca&&String(ca.trainer_name||"").trim().toLowerCase()==="suzukipm");
 }
-function stopSuzukiIntro(){
- if(suzukiIntroTimer)clearTimeout(suzukiIntroTimer);
- suzukiIntroTimer=null;
- suzukiIntroBack.classList.remove("show");
+function suzukiLater(fn,ms){
+ const epoch=suzukiEpoch;const id=setTimeout(()=>{suzukiTimers.delete(id);if(epoch===suzukiEpoch)fn()},ms);suzukiTimers.add(id);return id;
+}
+function suzukiHideIntro(){
+ suzukiIntroBack.classList.remove("show","suzukihold");suzukiIntroBack.removeAttribute("data-taps");suzukiTapControls.hidden=true;
  try{suzukiHeartbeatAudio.pause();suzukiHeartbeatAudio.currentTime=0}catch(_){}
 }
-function startSuzukiIntro(ca){
- if(!isSuzukiSpecial(ca))return;
- if(suzukiIntroTimer)clearTimeout(suzukiIntroTimer);
- suzukiIntroBack.classList.remove("show");
- void suzukiIntroBack.offsetWidth;
- suzukiIntroBack.classList.add("show");
+function stopSuzukiIntro(){
+ suzukiEpoch++;if(suzukiIntroTimer)clearTimeout(suzukiIntroTimer);suzukiIntroTimer=null;
+ for(const id of suzukiTimers)clearTimeout(id);suzukiTimers.clear();
+ suzukiHideIntro();suzukiFireLayer.hidden=true;suzukiFireLayer.replaceChildren();
+ suzukiTaps=0;suzukiCleanReady=false;window.CASuzukiMedalState.phase="idle";
+ if(suzukiAudioContext){try{void suzukiAudioContext.close().catch(()=>{})}catch(_){}suzukiAudioContext=null}
+}
+function suzukiUnlockAudio(){
+ try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;if(!suzukiAudioContext)suzukiAudioContext=new C();void suzukiAudioContext.resume().catch(()=>{})}catch(_){}
+}
+function suzukiSound(kind,near){
  try{
-  suzukiHeartbeatAudio.pause();
-  suzukiHeartbeatAudio.currentTime=0;
-  suzukiHeartbeatAudio.volume=.72;
-  const playPromise=suzukiHeartbeatAudio.play();
-  if(playPromise&&playPromise.catch)playPromise.catch(()=>{});
+  const c=suzukiAudioContext;if(!c||c.state!=="running")return;const now=c.currentTime;
+  if(kind==="step"){
+   const o=c.createOscillator(),g=c.createGain();o.type="sine";o.frequency.setValueAtTime(near?72:52,now);o.frequency.exponentialRampToValueAtTime(27,now+.42);
+   g.gain.setValueAtTime(.0001,now);g.gain.exponentialRampToValueAtTime(near ? .35 : .22,now+.02);g.gain.exponentialRampToValueAtTime(.0001,now+.52);
+   o.connect(g).connect(c.destination);o.start();o.stop(now+.58);return;
+  }
+  const fire=kind==="fire",duration=fire?3.1:1.2;
+  const buf=c.createBuffer(1,Math.floor(c.sampleRate*duration),c.sampleRate),data=buf.getChannelData(0);
+  for(let i=0;i<data.length;i++){const t=i/data.length;const env=fire?Math.min(1,t*8)*Math.pow(1-t,.26):Math.sin(Math.PI*Math.min(1,t*1.5))*Math.pow(1-t,.42);data[i]=(Math.random()*2-1)*env*(fire ? .55+.45*Math.sin(i*.011)*Math.sin(i*.0023) : 1)}
+  const src=c.createBufferSource(),filter=c.createBiquadFilter(),gain=c.createGain();src.buffer=buf;filter.type=fire?"lowpass":"bandpass";filter.frequency.value=fire?2100:145;filter.Q.value=.6;gain.gain.value=fire ? .34 : .62;
+  src.connect(filter).connect(gain).connect(c.destination);src.start();
  }catch(_){}
- suzukiIntroTimer=setTimeout(()=>{
-  suzukiIntroBack.classList.remove("show");
-  suzukiIntroTimer=null;
-  try{suzukiHeartbeatAudio.pause();suzukiHeartbeatAudio.currentTime=0}catch(_){}
- },4300);
+}
+function suzukiFinish(){
+ stopSuzukiIntro();window.CASuzukiMedalState.phase="burned";
+ try{window.CAStampRallyMedalBridge?.rerenderSuzuki()}catch(_){}
+}
+function suzukiStartFire(){
+ if(window.CASuzukiMedalState.phase!=="clean_complete")return;
+ const target=stamp3d.querySelector("canvas")?stamp3d:stampZoom2D,rect=target.getBoundingClientRect();
+ if(rect.width<1||rect.height<1){suzukiFinish();return}
+ suzukiFireLayer.style.left=rect.left+"px";suzukiFireLayer.style.top=rect.top+"px";suzukiFireLayer.style.width=rect.width+"px";suzukiFireLayer.style.height=rect.height+"px";
+ const flame=document.createElement("div");flame.className="sz-flame";const smoke=document.createElement("div");smoke.className="sz-smoke";suzukiFireLayer.replaceChildren(flame,smoke);
+ for(let i=0;i<20;i++){const p=document.createElement("span");p.className="sz-spark";p.style.setProperty("--x",((i%7)-3)*38+"px");p.style.setProperty("--y",(-65-i%5*32)+"px");p.style.setProperty("--delay",(i%8)*.12+"s");suzukiFireLayer.appendChild(p)}
+ suzukiFireLayer.hidden=false;suzukiSound("fire");
+ suzukiLater(()=>{window.CASuzukiMedalState.phase="burned";try{window.CAStampRallyMedalBridge?.rerenderSuzuki()}catch(_){}},2700);
+ suzukiLater(()=>{suzukiFireLayer.hidden=true;suzukiFireLayer.replaceChildren();if(suzukiAudioContext){try{void suzukiAudioContext.close().catch(()=>{})}catch(_){}suzukiAudioContext=null}},4200);
+}
+function suzukiReveal(){
+ suzukiHideIntro();const began=Date.now();
+ const wait=()=>{if(window.CASuzukiMedalState.phase!=="clean_complete")return;if((suzukiCleanReady&&Date.now()-began>=2000)||Date.now()-began>=8000)suzukiStartFire();else suzukiLater(wait,100)};wait();
+}
+function suzukiRitualTap(){
+ if(!suzukiIntroBack.classList.contains("suzukihold")||suzukiTaps>=3)return;
+ suzukiUnlockAudio();suzukiTaps++;suzukiIntroBack.dataset.taps=String(suzukiTaps);suzukiTapBtn.textContent="タップ "+suzukiTaps+" / 3";
+ if(suzukiTaps<3){suzukiSound("step",suzukiTaps===2);return}
+ suzukiTapBtn.disabled=true;suzukiTapStatus.textContent="竜が目覚めた";suzukiSound("roar");suzukiLater(suzukiReveal,1250);
+}
+suzukiTapBtn.addEventListener("click",suzukiRitualTap);
+suzukiIntroBack.addEventListener("click",e=>{if(!e.target.closest("button"))suzukiRitualTap()});
+document.getElementById("suzukiSkipBtn").addEventListener("click",suzukiFinish);
+window.addEventListener("ca:stamp-medal-rendered",e=>{if(window.CASuzukiMedalState.phase==="clean_complete"&&String(e.detail?.trainer_name||"").trim().toLowerCase()==="suzukipm"&&e.detail?.suzukiBurned===false)suzukiCleanReady=true});
+function startSuzukiIntro(ca){
+ stopSuzukiIntro();if(!isSuzukiSpecial(ca)||!ca.collection)return;
+ window.CASuzukiMedalState.phase="clean_complete";suzukiUnlockAudio();
+ suzukiTapBtn.disabled=false;suzukiTapBtn.textContent="タップ 0 / 3";suzukiTapStatus.textContent="紋章を呼び覚ませ";
+ void suzukiIntroBack.offsetWidth;suzukiIntroBack.classList.add("show");
+ try{suzukiHeartbeatAudio.currentTime=0;suzukiHeartbeatAudio.volume=.72;const p=suzukiHeartbeatAudio.play();if(p&&p.catch)p.catch(()=>{})}catch(_){}
+ suzukiIntroTimer=suzukiLater(()=>{suzukiIntroTimer=null;try{suzukiHeartbeatAudio.pause();suzukiHeartbeatAudio.currentTime=0}catch(_){}suzukiIntroBack.classList.add("suzukihold");suzukiTapControls.hidden=false},4300);
 }
 async function showStampMessage(collection){
  const message=collection&&String(collection.acquisition_message||"").trim();
@@ -1406,8 +1482,8 @@ async function load(){
    stampDesignControls.querySelectorAll("[data-modal-ca]").forEach(button=>button.onclick=()=>{
     selectedCa=c.cas.find(x=>x.id===button.dataset.modalCa)||null;
     selectedDesign=selectedCa?displayDesign(selectedCa):null;
-    renderModal();
     if(!isAdminCatalogMode)startSuzukiIntro(selectedCa);
+    renderModal();
    });
 
    stampDesignQuickNav.querySelectorAll("[data-design-dir]").forEach(button=>button.onclick=()=>{
