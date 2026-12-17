@@ -1,0 +1,25 @@
+name: Clover synthetic ACL isolated QA
+on:
+  push:
+    branches: [qa/acl-synthetic-actions-20261217]
+    paths: [".github/workflows/clover-acl-synthetic.yml", "qa/acl-synthetic/**"]
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: qa/acl-synthetic
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: bash run_actions.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: acl-synthetic-evidence
+          path: qa/acl-synthetic/evidence/
+          retention-days: 7
