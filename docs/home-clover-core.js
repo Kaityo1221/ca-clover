@@ -422,6 +422,7 @@
   const observer=new MutationObserver(schedule);
   function start(){
     observer.observe(document.body,{childList:true,subtree:true});
+    window.addEventListener("ca-community-refresh-complete",()=>{renderToken++;document.getElementById(ROOT_ID)?.remove();schedule()});
     window.addEventListener("hashchange",()=>{cancelAllGrowthAnimations(false);renderToken++;document.getElementById(ROOT_ID)?.remove();schedule()});
     schedule();
   }
