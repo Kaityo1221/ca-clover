@@ -21,7 +21,7 @@
 | --- | --- |
 | Communityアイコン面 | 元画像は `MeshBasicMaterial` / `toneMapped: false` / 白ベースで色を正確に保持。ライトによる反射は元画像にはかけない。 |
 | アイコン画像 | `sRGBColorSpace`。2Dと同じ `saturate(1.12) contrast(1.06)` を画像素材に1回だけ適用。 |
-| サイズ・位置 | 標準 `0.97` 倍・中央配置。既存のがちもんくらぶ専用倍率・オフセットは保持。 |
+| サイズ・位置 | 2D標準 `0.97` 倍・中央配置。3D標準 `0.99` 倍・下方向 `0.01`（直径比）。既存のがちもんくらぶ専用倍率・オフセットは保持。 |
 | 艶レイヤー（E案） | 元画像とは別に `FrontFaceGloss` の薄い `MeshPhysicalMaterial` を載せる。opacity `0.18`、metalness `0`、roughness `0.42`、reflectivity `0.24`、clearcoat `0.30`、clearcoatRoughness `0.32`。透明・深度書き込みなし、前方オフセット `0.0006`。 |
 | 傾斜連動の反射 | `FrontFaceReflection` に独立した半透明 `ShaderMaterial` を使用。視線と面法線で反射方向を計算し、固定された柔らかい帯状光源との交点から光沢を描く。最大opacity `0.15`。時間ベースの強制移動なし。厚み・側面・裏側には描かない。読み込めない画像は従来通り2Dフォールバック。 |
 | 金枠 | `MeshPhysicalMaterial` の金属光沢を維持。色 `0xb8922e`、metalness `0.95`、roughness `0.34`。 |
