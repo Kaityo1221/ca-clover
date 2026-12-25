@@ -19,6 +19,8 @@ export const MEDAL_DESIGN_RULES = Object.freeze({
   roughness:null,    // Not applicable to unlit MeshBasicMaterial.
   clearcoat:0,       // No plastic shine on the Community image.
   insetScale:.97,
+  modal3DScale:.99,
+  modal3DOffsetY:.01,
   saturation:1.12,
   contrast:1.06
  }),

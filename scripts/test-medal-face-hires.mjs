@@ -49,8 +49,8 @@ assert.match(html,/if\(objectUrl\)URL\.revokeObjectURL\(objectUrl\)/,
  "Failed blob URLs must be revoked");
 assert.doesNotMatch(html,/if\(design\?\.thumbnail_path\)\s*\{/,
  "Old eager thumbnail-first path must not return");
-assert.ok(html.includes("const imageScale=options?.gachiMonFaceFit?GACHI_MON_FACE.modal3DScale:MEDAL_DESIGN_RULES.face.insetScale;"),
- "3D medal icons must retain the 97% default and the isolated Gachi Mon override");
+assert.ok(html.includes("const imageScale=options?.gachiMonFaceFit?GACHI_MON_FACE.modal3DScale:MEDAL_DESIGN_RULES.face.modal3DScale;"),
+ "3D medal icons must retain the 99% 3D default and the isolated Gachi Mon override");
 assert.ok(html.includes("const faceOffset=options?.gachiMonFaceFit?resolution*GACHI_MON_FACE.offset:0;"),
  "Gachi Mon 3D medal must use its targeted offset, with zero offset for other medals");
 assert.ok(html.includes("const inset=resolution*(1-imageScale)/2;"),
@@ -61,6 +61,7 @@ assert.ok(html.includes("transform:scale(.97);filter:saturate(1.12) contrast(1.0
  "2D medal should use the same conservative tuning");
 assert.ok(!html.includes("Math.abs(width-height)<1)return texture"),
  "Square images must also receive the 3% inset");
+assert.ok(html.includes('inset+faceOffset+(options?.gachiMonFaceFit?0:resolution*MEDAL_DESIGN_RULES.face.modal3DOffsetY)'));
 const scripts=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
  .map(match=>match[1].trim()).filter(script=>script&&!script.startsWith('{"imports"'));
 for(const script of scripts)new Function(script);
