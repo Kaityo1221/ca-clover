@@ -293,6 +293,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
   async function logout(){
     await client.auth.signOut(); session=null;profile=null;flash=null;location.hash="";render();
   }
+  let refreshIntent=null;
   async function init(){
     const got=await client.auth.getSession();
     session=got.data.session||null;
@@ -308,6 +309,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       if(session)await loadProfile();else {profile=null}
       render();
     });
+    if(session&&performance.getEntriesByType("navigation")[0]?.type==="reload"&&route().startsWith("community:"))refreshIntent=decodeURIComponent(route().slice("community:".length));
     window.addEventListener("hashchange",function(){flash=null;render()});
     render();
   }
@@ -375,7 +377,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     const submit=document.getElementById("submitClaim");
     if(submit)submit.onclick=submitClaim;
     app.querySelectorAll("[data-community]").forEach(function(b){
-      b.onclick=function(){communityFeatureView="home";meetupHistoryLimit=25;meetupHistoryCategory="all";go("community:"+encodeURIComponent(b.dataset.community))}
+      b.onclick=function(){refreshIntent=b.dataset.community;communityFeatureView="home";meetupHistoryLimit=25;meetupHistoryCategory="all";go("community:"+encodeURIComponent(b.dataset.community))}
     });
   }
 
@@ -390,6 +392,18 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
         document.getElementById("backMy").onclick=function(){go("my")};
         return;
       }
+    }
+    if(refreshIntent===id){
+      refreshIntent=null;
+      try{
+        const result=await client.functions.invoke("community-refresh-lite",{body:{communityId:id}});
+        if(result.error)console.warn("Community refresh unavailable",result.error);
+        else if(result.data?.status==="updated" && historyVersion===historyGeneration && route()==="community:"+id){
+          window.CAHomeCloverCurrent=null;
+          window.dispatchEvent(new CustomEvent("ca-community-refresh-complete",{detail:{communityId:id}}));
+        }
+      }catch(err){console.warn("Community refresh unavailable",err)}
+      if(historyVersion!==historyGeneration)return;
     }
     const base=await client.from("communities")
       .select("id,name,prefecture,member_count,avatar_url,coverage,coverage_from,coverage_to,fetched_at,campfire_url")
