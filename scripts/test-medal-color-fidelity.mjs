@@ -21,6 +21,8 @@ assert.equal(rules.face.toneMapped,false);
 assert.equal(rules.face.clearcoat,0);
 assert.equal(rules.face.roughness,null);
 assert.equal(rules.face.insetScale,.97);
+assert.equal(rules.face.modal3DScale,.99);
+assert.equal(rules.face.modal3DOffsetY,.01);
 assert.equal(rules.gold.color,0xb8922e);
 assert(Object.isFrozen(rules.faceGloss),"E gloss standard is immutable");
 assert.deepEqual(
@@ -65,7 +67,7 @@ assert.equal(gloss.side,333);
 assert.equal(gloss.map,undefined,"Gloss layer must not duplicate or wash out the image");
 
 
-assert.match(html,/import\("\.\/medal-render-preset\.js\?v=20261017-soft-gloss-e-reflection"\)/,
+assert.match(html,/import\("\.\/medal-render-preset\.js\?v=20261225-face99"\)/,
  "3D must load common rules explicitly");
 assert.match(html,/const faceMaterial=createMedalFaceMaterial\(THREE\)/);
 assert.match(html,/const activeFaceMaterial=faceMaterial\.clone\(\)/);
@@ -104,8 +106,8 @@ assert.match(html,/const backMaterial=new THREE\.MeshPhysicalMaterial/,
  "Back of medal must keep PBR reflection and engraving");
 assert.match(html,/const pinMaterial=new THREE\.MeshPhysicalMaterial/,
  "Pin must remain metallic");
-assert.match(html,/gachiMonFaceFit\?GACHI_MON_FACE\.modal3DScale:MEDAL_DESIGN_RULES\.face\.insetScale/,
- "Community override remains isolated, while shared default uses 97% crop");
+assert.match(html,/gachiMonFaceFit\?GACHI_MON_FACE\.modal3DScale:MEDAL_DESIGN_RULES\.face\.modal3DScale/,
+ "Community override remains isolated, while shared default uses 99% 3D crop");
 assert.match(html,/faceOffset=options\?\.gachiMonFaceFit\?resolution\*GACHI_MON_FACE\.offset:0/,
  "Gachi-mon offset unchanged");
 assert.match(html,/texture\.colorSpace=THREE\.SRGBColorSpace/,
