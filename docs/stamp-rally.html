@@ -610,7 +610,7 @@ async function mountStampMedal3D(design,imageUrl,fallbackImageUrl,engravingLines
    import("three/addons/controls/OrbitControls.js"),
    import("three/addons/environments/RoomEnvironment.js"),
    import("three/addons/loaders/GLTFLoader.js"),
-   import("./medal-render-preset.js?v=20261017-soft-gloss-e-reflection")
+   import("./medal-render-preset.js?v=20261225-face99")
   ]);
   if(token!==stamp3dToken)return;
 
@@ -842,13 +842,13 @@ async function mountStampMedal3D(design,imageUrl,fallbackImageUrl,engravingLines
    ctx.imageSmoothingEnabled=true;
    ctx.imageSmoothingQuality="high";
    // Per-community 3D face correction; retain the standard 3% inset elsewhere.
-   const imageScale=options?.gachiMonFaceFit?GACHI_MON_FACE.modal3DScale:MEDAL_DESIGN_RULES.face.insetScale;
+   const imageScale=options?.gachiMonFaceFit?GACHI_MON_FACE.modal3DScale:MEDAL_DESIGN_RULES.face.modal3DScale;
    const inset=resolution*(1-imageScale)/2;
    const faceOffset=options?.gachiMonFaceFit?resolution*GACHI_MON_FACE.offset:0;
    ctx.fillStyle="#fff";
    ctx.fillRect(0,0,resolution,resolution);
    ctx.filter="saturate("+MEDAL_DESIGN_RULES.face.saturation+") contrast("+MEDAL_DESIGN_RULES.face.contrast+")";
-   ctx.drawImage(image,(width-crop)/2,(height-crop)/2,crop,crop,inset+faceOffset,inset+faceOffset+(options?.gachiMonFaceFit?0:resolution*.01),resolution*imageScale,resolution*imageScale);
+   ctx.drawImage(image,(width-crop)/2,(height-crop)/2,crop,crop,inset+faceOffset,inset+faceOffset+(options?.gachiMonFaceFit?0:resolution*MEDAL_DESIGN_RULES.face.modal3DOffsetY),resolution*imageScale,resolution*imageScale);
    ctx.filter="none";
    const fitted=new THREE.CanvasTexture(canvas);
    fitted.colorSpace=texture.colorSpace;
