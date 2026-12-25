@@ -848,7 +848,7 @@ async function mountStampMedal3D(design,imageUrl,fallbackImageUrl,engravingLines
    ctx.fillStyle="#fff";
    ctx.fillRect(0,0,resolution,resolution);
    ctx.filter="saturate("+MEDAL_DESIGN_RULES.face.saturation+") contrast("+MEDAL_DESIGN_RULES.face.contrast+")";
-   ctx.drawImage(image,(width-crop)/2,(height-crop)/2,crop,crop,inset+faceOffset,inset+faceOffset,resolution*imageScale,resolution*imageScale);
+   ctx.drawImage(image,(width-crop)/2,(height-crop)/2,crop,crop,inset+faceOffset,inset+faceOffset+(options?.gachiMonFaceFit?0:resolution*.01),resolution*imageScale,resolution*imageScale);
    ctx.filter="none";
    const fitted=new THREE.CanvasTexture(canvas);
    fitted.colorSpace=texture.colorSpace;
