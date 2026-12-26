@@ -1,0 +1,47 @@
+name: Hatch day isolated
+on:
+  push:
+    branches: [feature/clover-hatch-20261226]
+    paths: ['.github/workflows/hatch-day-isolated.yml']
+permissions:
+  contents: read
+jobs:
+  hatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium webkit
+      - run: |
+          node --input-type=module <<'JS'
+          import { chromium, webkit } from 'playwright';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const html=fs.readFileSync('docs/stamp-exchange.html','utf8');
+          const code=html.slice(html.indexOf('const hatchSeen='),html.indexOf('function render(){'));
+          assert.ok(code.includes('function showHatch'));
+          const css=html.match(/<style>([\s\S]*?)<\/style>/)[1];
+          for(const engine of [chromium,webkit]){
+            const browser=await engine.launch();
+            const page=await browser.newPage({viewport:{width:390,height:844}});
+            await page.route('**/*',r=>r.abort());
+            await page.setContent('<style>'+css+'</style><main id="normal">normal</main>');
+            await page.evaluate(code=>{window.currentSession=null;window.eval(code+';window.hatch=showHatch;');},code);
+            const run=async(date,status,id)=>page.evaluate(({date,status,id})=>{Date.now=()=>Date.parse(date);window.currentSession={status,id};window.hatch();},{date,status,id});
+            const count=()=>page.locator('.hatch-overlay').count();
+            await run('2026-12-25T15:00:00Z','completed','a');assert.equal(await count(),1);console.log('T01 PASS');
+            await run('2026-12-25T15:00:00Z','completed','a');assert.equal(await count(),1);console.log('T06 duplicate PASS');
+            assert.equal(await page.locator('.hatch-overlay').evaluate(e=>e.getBoundingClientRect().width),390);console.log('T05 viewport PASS');
+            await page.waitForTimeout(2700);assert.equal(await count(),0);assert.equal(await page.locator('#normal').isVisible(),true);console.log('T04 PASS');
+            await run('2026-12-26T15:00:00Z','completed','b');assert.equal(await count(),0);console.log('T02 PASS');
+            await run('2026-12-26T00:00:00Z','paired','c');assert.equal(await count(),0);console.log('T03 PASS');
+            await run('2026-12-25T14:59:59Z','completed','d');assert.equal(await count(),0);
+            await run('2026-12-26T14:59:59Z','completed','e');assert.equal(await count(),1);console.log('T08 PASS');
+            await page.waitForTimeout(2700);
+            await page.evaluate(()=>{document.createElement=()=>{throw Error('fixture')};});
+            await run('2026-12-26T00:00:00Z','completed','f');assert.equal(await count(),0);assert.equal(await page.locator('#normal').isVisible(),true);console.log('T07 PASS');
+            await browser.close();
+          }
+          JS
