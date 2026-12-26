@@ -9,7 +9,7 @@
 <script src="./auth-session-72h.js?v=20261122-v1"></script>
   <!-- CA profile-photo release: private Storage/RLS and photo RPC verified 2026-11-13. -->
   <script>window.CA_PROFILE_PHOTO_UPLOAD_ENABLED = true;</script>
-  <script src="./home-clover.js?v=20261114-minigames-nav1" defer></script>
+  <script src="./home-clover.js?v=20261226-reliability1" defer></script>
   <script src="./community-title-fit.js?v=20261010-bracket2" defer></script>
 <script src="./clover-garden.js?v=20260926-garden-natural1" defer></script>
   <!-- Reaction v2 Phase 1: reuse analytics, replace old visible panels with Community DNA -->
@@ -263,10 +263,20 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     const cls=flash.type==="err"?"notice err":"notice ok";
     return '<div class="'+cls+' section">'+e(flash.text)+'</div>';
   }
-  async function loadProfile(){
-    if(!session){profile=null;return}
-    const result=await client.from("profiles").select("role,niantic_id,email").eq("id",session.user.id).maybeSingle();
+  async function loadProfile(token){
+    const uid=session?.user?.id;
+    if(!uid)return false;
+    let result;
+    try{result=await client.from("profiles").select("role,niantic_id,email").eq("id",uid).maybeSingle()}
+    catch(error){result={error}}
+    if(token!==renderToken||session?.user?.id!==uid)return false;
+    if(result.error){profile=null;return false}
     profile=result.data||{role:"pending",niantic_id:null,email:session.user.email||null};
+    return true;
+  }
+  function profileUnavailable(){
+    app.innerHTML='<section class="card"><h2>認証情報を確認できませんでした</h2><p>通信状態を確認して再取得してください。</p><button id="retryProfile" class="btn section">再取得</button></section>';
+    document.getElementById("retryProfile").onclick=()=>void render();
   }
   function header(){
     if(!session){
@@ -297,7 +307,6 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
   async function init(){
     const got=await client.auth.getSession();
     session=got.data.session||null;
-    if(session)await loadProfile();
     client.auth.onAuthStateChange(async function(event,newSession){
       const previousUserId=session&&session.user?session.user.id:null;
       const nextSession=newSession||null;
@@ -306,8 +315,12 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       if(event==="INITIAL_SESSION"&&previousUserId===nextUserId)return;
       if((event==="SIGNED_IN"||event==="TOKEN_REFRESHED")&&previousUserId&&previousUserId===nextUserId)return;
       renderToken++;
-      if(session)await loadProfile();else {profile=null}
-      render();
+      historyGeneration++;
+      profile=null;
+      app.innerHTML='';
+      header();
+      // Run profile queries outside the auth callback.
+      setTimeout(()=>void render(),0);
     });
     if(session&&performance.getEntriesByType("navigation")[0]?.type==="reload"&&route().startsWith("community:"))refreshIntent=decodeURIComponent(route().slice("community:".length));
     window.addEventListener("hashchange",function(){flash=null;render()});
@@ -319,17 +332,19 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
   }
   async function renderMy(token){
     app.innerHTML='<section class="card hero"><div class="row between wraprow" style="gap:10px"><span class="pill">MY COMMUNITY</span><button type="button" id="mySettingsButton" class="btn line" style="width:auto;padding:9px 13px;font-size:14px" aria-label="環境設定を開く">⚙️ 環境設定</button></div><h1 class="my-welcome-title" style="margin-top:12px">My Communityへ<span>ようこそ。🍀</span></h1><p class="muted strong">読み込み中...</p></section>';
-    const uid=session.user.id;
+    const uid=session.user.id, myRoute=route();
     const results=await Promise.all([
       client.from("community_memberships").select("community_id").eq("user_id",uid),
       client.from("community_access_requests").select("id,meetup_title,request_source,community_name_snapshot,community_prefecture_snapshot,master_match,creator_display_name,creator_username,creator_username_matches_profile,creator_ca_badge_verified,ca_level_snapshot,ca_role_verified,ca_map_status,status,requested_at,reviewed_at").eq("user_id",uid).order("requested_at",{ascending:false})
     ]);
+    if(token!==renderToken||session?.user?.id!==uid||route()!==myRoute||!profile)return;
     const memberships=results[0].data||[];
     const claims=results[1].data||[];
     let communities=[];
     if(memberships.length){
       const ids=memberships.map(function(x){return x.community_id});
       const cr=await client.from("communities").select("id,name,prefecture,member_count,avatar_url,coverage").in("id",ids).order("name");
+      if(token!==renderToken||session?.user?.id!==uid||route()!==myRoute||!profile)return;
       communities=cr.data||[];
     }
     const heroText=profile.role==="pending"?"CA登録が完了すると、自分に割り当てられたCommunityの活動を確認できます。":"自分に割り当てられたCommunityの活動だけを確認できます。";
@@ -401,18 +416,31 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     const p=Object.fromEntries(parts.map(v=>[v.type,v.value]));
     return p.month+"/"+p.day+" "+p.hour+":"+p.minute+":"+p.second;
   }
+  function readResult(query){return Promise.resolve(query).catch(error=>({data:null,error}))}
+  function metricValue(value){
+    return value==null||value===""||!Number.isFinite(Number(value))?null:Number(value);
+  }
+  function metricText(value){return value==null?"未取得":value.toLocaleString("ja-JP")}
+  function periodUnavailable(feature){
+    return '<section class="card section" data-period-error="'+feature+'"><p class="notice err">データを取得できませんでした。</p><button class="btn section" data-community-retry>再取得</button></section>';
+  }
   async function renderCommunity(id){
     if(historySelectionLeave){historySelectionLeave();historySelectionLeave=null;}
     const historyVersion=++historyGeneration;
+    const renderVersion=renderToken, uid=session?.user?.id, currentRoute=route();
+    const isCurrent=()=>historyVersion===historyGeneration&&renderVersion===renderToken&&route()===currentRoute&&session?.user?.id===uid&&!!profile;
+    if(!uid||!profile)return;
     app.innerHTML='<section class="card hero"><button id="backMy" class="linkbtn">← My Community</button><h1 style="margin-top:12px">🍀 Community情報</h1><p class="muted strong">読み込み中...</p></section>';
     if(profile.role!=="admin"){
-      const access=await client.from("community_memberships").select("community_id").eq("user_id",session.user.id).eq("community_id",id).maybeSingle();
+      const access=await readResult(client.from("community_memberships").select("community_id").eq("user_id",uid).eq("community_id",id).maybeSingle());
+      if(!isCurrent())return;
       if(access.error||!access.data){
         app.innerHTML='<section class="card center"><h2>このCommunityは表示できません</h2><p class="muted strong">My Communityに割り当てられたCommunityだけを表示できます。</p><button id="backMy" class="btn line section">My Communityへ戻る</button></section>';
         document.getElementById("backMy").onclick=function(){go("my")};
         return;
       }
     }
+    if(!isCurrent())return;
     if(refreshIntent===id){
       refreshIntent=null;
       try{
@@ -423,11 +451,12 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
           window.dispatchEvent(new CustomEvent("ca-community-refresh-complete",{detail:{communityId:id}}));
         }
       }catch(err){console.warn("Community refresh unavailable",err)}
-      if(historyVersion!==historyGeneration)return;
+      if(!isCurrent())return;
     }
-    const base=await client.from("communities")
+    const base=await readResult(client.from("communities")
       .select("id,name,prefecture,member_count,avatar_url,coverage,coverage_from,coverage_to,fetched_at,campfire_url")
-      .eq("id",id).maybeSingle();
+      .eq("id",id).maybeSingle());
+    if(!isCurrent())return;
     if(base.error||!base.data){
       app.innerHTML='<section class="card center"><h2>このCommunityは表示できません</h2><p class="muted strong">割り当て外、または存在しないCommunityです。</p><button id="backMy" class="btn line section">My Communityへ戻る</button></section>';
       document.getElementById("backMy").onclick=function(){go("my")};
@@ -469,47 +498,57 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
 
     const results=await Promise.all([
       historyLoaderPromise,
-      upcomingQuery,
-      client.from("community_ca_members").select("ca_member_id").eq("community_id",id),
-      client.rpc("community_activity_summary",{p_community_id:id,p_days:period}),
-      client.rpc("community_activity_trend",{p_community_id:id,p_bucket:trendBucket,p_days:period}),
-      memberSnapshotQuery,
+      readResult(upcomingQuery),
+      readResult(client.from("community_ca_members").select("ca_member_id").eq("community_id",id)),
+      readResult(client.rpc("community_activity_summary",{p_community_id:id,p_days:period})),
+      readResult(client.rpc("community_activity_trend",{p_community_id:id,p_bucket:trendBucket,p_days:period})),
+      readResult(memberSnapshotQuery),
       Promise.resolve(client.from("meetup_metric_snapshots").select("observed_at").eq("community_id",id).not("observed_at","is",null).order("observed_at",{ascending:false}).limit(1)).catch(function(error){return {data:null,error}})
     ]);
+    if(!isCurrent())return;
     const meetups=results[0].data||[];
     if(results[0].error){
       app.innerHTML='<section class="card"><h2>Meetup履歴を読み込めませんでした</h2><p>全件取得が不完全な場合も表示しません。</p><button class="btn" id="retryHistory">再試行</button></section>';
       document.getElementById("retryHistory").onclick=function(){void renderCommunity(id)};
       return;
     }
-    const upcoming=results[1].data||[];
+    const upcomingFailed=!!results[1].error||!Array.isArray(results[1].data);
+    const upcoming=upcomingFailed?[]:results[1].data;
     // CARD_METRICS_APPLY_BEGIN
     const cardMetrics=await cardMetricsReady;
+    if(!isCurrent())return;
     if(cardMetrics){
       // Existing metrics RPC accepts at most 120 rows per call.
       const metricRows=meetups.concat(upcoming);
       for(let offset=0;offset<metricRows.length;offset+=100){
         await cardMetrics.applyLatestMetrics(client,id,metricRows.slice(offset,offset+100));
+        if(!isCurrent())return;
       }
     }
     // CARD_METRICS_APPLY_END
-    const links=results[2].data||[];
-    const summary=(results[3].data&&results[3].data[0])||{meetup_count:0,ca_meetup_count:0,rsvp_count:0,checkin_count:0,last_event_at:null};
-    const trend=results[4].data||[];
-    const memberSnapshots=results[5].data||[];
+    let caFailed=!!results[2].error||!Array.isArray(results[2].data);
+    const links=caFailed?[]:results[2].data;
+    const summary=results[3].error?null:results[3].data?.[0];
+    const trendFailed=!!results[4].error||!Array.isArray(results[4].data);
+    const growthFailed=!!results[5].error||!Array.isArray(results[5].data);
+    const trend=trendFailed?[]:results[4].data;
+    const memberSnapshots=growthFailed?[]:results[5].data;
     const metricTime=results[6].error?null:results[6].data?.[0]?.observed_at;
     const lastFetchLabel=latestCommunityFetchLabel(retainedCommunityFetchTime(session.user.id,id,community.fetched_at,metricTime),null);
     const cardMeetups=upcoming.concat(meetups);
     let cas=[];
     if(links.length){
-      const cr=await client.from("ca_members").select("id,trainer_name,ca_level").in("id",links.map(function(x){return x.ca_member_id})).order("ca_level");
-      cas=cr.data||[];
+      const cr=await readResult(client.from("ca_members").select("id,trainer_name,ca_level").in("id",links.map(function(x){return x.ca_member_id})).order("ca_level"));
+      if(!isCurrent())return;
+      caFailed=!!cr.error||!Array.isArray(cr.data);
+      cas=caFailed?[]:cr.data;
     }
-    const totalRsvp=Number(summary.rsvp_count||0);
-    const totalCheckin=Number(summary.checkin_count||0);
-    const caMeetups=Number(summary.ca_meetup_count||0);
-    const meetupCount=Number(summary.meetup_count||0);
+    const totalRsvp=metricValue(summary?.rsvp_count);
+    const totalCheckin=metricValue(summary?.checkin_count);
+    const caMeetups=metricValue(summary?.ca_meetup_count);
+    const meetupCount=metricValue(summary?.meetup_count);
     const historyCategoryModule=await historyCategoriesReady.catch(function(){return null});
+    if(!isCurrent())return;
     if(!historyCategoryModule){
       app.innerHTML='<section class="card"><h2>イベント分類を読み込めませんでした</h2><button id="retryHistory" class="btn">再試行</button></section>';
       document.getElementById("retryHistory").onclick=function(){void renderCommunity(id)};
@@ -522,8 +561,9 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     const historyDisplayEntries=meetupHistoryLimit===null?categoryFiltered:categoryFiltered.slice(0,meetupHistoryLimit);
     const historyRsvp=historyDisplayEntries.reduce(function(sum,entry){const v=Number(entry.m.rsvp_count);return sum+(Number.isFinite(v)?v:0)},0);
     const historyCheckin=historyDisplayEntries.reduce(function(sum,entry){const v=Number(entry.m.checkin_count);return sum+(Number.isFinite(v)?v:0)},0);
-    const periodRate=totalRsvp>0?(totalCheckin/totalRsvp*100):null;
-    const periodRateText=periodRate==null?"算出不可":(Math.abs(periodRate-Math.round(periodRate))<0.05?String(Math.round(periodRate)):periodRate.toFixed(1))+"%";
+    const rateUnavailable=totalRsvp==null||totalCheckin==null;
+    const periodRate=!rateUnavailable&&totalRsvp>0?(totalCheckin/totalRsvp*100):null;
+    const periodRateText=rateUnavailable?"未取得":periodRate==null?"算出不可":(Math.abs(periodRate-Math.round(periodRate))<0.05?String(Math.round(periodRate)):periodRate.toFixed(1))+"%";
     const featureMeta={
       growth:{icon:"🌱",label:"Growth",title:"Community Growth"},
       activity:{icon:"📈",label:"Activity",title:"Activity"},
@@ -538,13 +578,15 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     let html='<button id="backMy" class="linkbtn">'+backLabel+'</button>'+
       '<section class="card hero section"><div class="community-hub-layout"><div><div class="community-hero-row">'+communityIconHtml(community,true)+'<div><span class="pill">'+e(community.prefecture||"—")+'</span><h1 style="margin-top:10px">'+e(community.name)+'</h1></div></div>'+
       '<div class="tags">'+
-      cas.map(function(ca){const mine=(profile&&profile.niantic_id?String(profile.niantic_id):"").replace(/^@+/,"").toLowerCase()===String(ca.trainer_name||"").replace(/^@+/,"").toLowerCase();const cls=ca.ca_level==="1st"?"amber":ca.ca_level==="2nd"?"blue":"";return '<span class="pill '+cls+'">'+e(ca.ca_level||"CA")+': '+e(ca.trainer_name)+(mine?'（あなた）':'')+'</span>'}).join("")+
+      (caFailed?'<span class="pill">CA情報：未取得</span>':'')+cas.map(function(ca){const mine=(profile&&profile.niantic_id?String(profile.niantic_id):"").replace(/^@+/,"").toLowerCase()===String(ca.trainer_name||"").replace(/^@+/,"").toLowerCase();const cls=ca.ca_level==="1st"?"amber":ca.ca_level==="2nd"?"blue":"";return '<span class="pill '+cls+'">'+e(ca.ca_level||"CA")+': '+e(ca.trainer_name)+(mine?'（あなた）':'')+'</span>'}).join("")+
       '</div><div class="tags"><span class="pill slate">Member: '+e(community.member_count==null?"未取得":Number(community.member_count).toLocaleString("ja-JP"))+'</span></div><p class="muted small" style="overflow-wrap:anywhere;margin-top:8px" title="最後に取得できたデータの時刻。一部取得を含みます">最終データ取得：'+e(lastFetchLabel)+'</p>'+(community.coverage!=="complete"?'<div class="notice section">⚠️ 一部の過去データが未取得のため、全期間集計は参考値です</div>':'')+(community.campfire_url?'<p><a href="'+e(community.campfire_url)+'" target="_blank" rel="noreferrer" style="color:#65a30d;font-weight:900">Campfireを開く ↗</a></p>':'')+'</div><div>'+featureButtons+'</div></div></section>';
 
     if(communityFeatureView==="home"){
-      html+='<section class="card section"><div class="row between wraprow"><div><h2>📅 今後のMeetup</h2><p class="muted small strong">'+(upcoming.length?'開催予定 '+upcoming.length+'件 · 横にスワイプ':'現在、開催予定のMeetupはありません')+'</p></div>'+(upcoming.length?'<span class="pill">⇆ SWIPE</span>':'')+'</div>';
+      html+='<section class="card section"><div class="row between wraprow"><div><h2>📅 今後のMeetup</h2><p class="muted small strong">'+(upcomingFailed?'未取得':upcoming.length?'開催予定 '+upcoming.length+'件 · 横にスワイプ':'現在、開催予定のMeetupはありません')+'</p></div>'+(upcoming.length?'<span class="pill">⇆ SWIPE</span>':'')+'</div>';
       if(upcoming.length){
         html+='<div class="upcoming-strip section">'+upcoming.map(function(m,index){return upcomingMeetupCardHtml(m,index)}).join("")+'</div>';
+      }else if(upcomingFailed){
+        html+='<div class="notice err section">開催予定を取得できませんでした。<button class="btn section" data-community-retry>再取得</button></div>';
       }else{
         html+='<div class="notice section">新しいMeetupが作成されると、ここに表示されます。</div>';
       }
@@ -564,17 +606,22 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       const current=featureMeta[communityFeatureView]||featureMeta.growth;
       html+='<section id="communityFeaturePanel" class="card section"><div class="feature-page-head"><div><span class="pill">'+current.icon+' '+e(current.label)+'</span><h2 style="margin-top:9px">'+e(current.title)+'</h2></div>'+(communityFeatureView!=="reach"?'<div class="periodbar" style="margin-top:0">'+COMMUNITY_PERIODS.map(function(item){return '<button type="button" class="periodbtn '+(item[1]===period?'active':'')+'" data-community-period="'+(item[1]===null?'all':item[1])+'">'+item[0]+'</button>'}).join("")+'</div>':'')+'</div></section>';
       if(communityFeatureView==="growth"){
-        html+=memberGrowthHtml(memberSnapshots,periodLabel,community.member_count);
+        html+=growthFailed?periodUnavailable("growth"):memberGrowthHtml(memberSnapshots,periodLabel,community.member_count);
       }else if(communityFeatureView==="activity"){
-        html+=activityChartHtml(trend,trendBucket,periodLabel,period);
+        html+=trendFailed?periodUnavailable("activity"):activityChartHtml(trend,trendBucket,periodLabel,period);
       }else if(communityFeatureView==="insights"){
-        html+='<section class="grid g4 section"><div class="metric"><span class="tiny strong muted">🔥 Meetup / '+e(periodLabel)+'</span><b>'+meetupCount.toLocaleString("ja-JP")+'</b></div><div class="metric"><span class="tiny strong muted">🍀 CA Meetup / '+e(periodLabel)+'</span><b>'+caMeetups.toLocaleString("ja-JP")+'</b></div><div class="metric"><span class="tiny strong muted">✅ Check-in / '+e(periodLabel)+'</span><b>'+totalCheckin.toLocaleString("ja-JP")+'</b></div><div class="metric"><span class="tiny strong muted">📊 参加率 / '+e(periodLabel)+'</span><b>'+e(periodRateText)+'</b>'+(periodRate==null?'<div class="tiny muted strong" style="margin-top:5px">RSVP 0のため</div>':'<div class="tiny muted strong" style="margin-top:5px">RSVP → Check-in</div>')+'</div></section>';
+        html+='<section class="grid g4 section"><div class="metric"><span class="tiny strong muted">🔥 Meetup / '+e(periodLabel)+'</span><b>'+metricText(meetupCount)+'</b></div><div class="metric"><span class="tiny strong muted">🍀 CA Meetup / '+e(periodLabel)+'</span><b>'+metricText(caMeetups)+'</b></div><div class="metric"><span class="tiny strong muted">✅ Check-in / '+e(periodLabel)+'</span><b>'+metricText(totalCheckin)+'</b></div><div class="metric"><span class="tiny strong muted">📊 参加率 / '+e(periodLabel)+'</span><b>'+e(periodRateText)+'</b>'+(rateUnavailable?'<div class="tiny muted strong">通信状態を確認してください</div>':periodRate==null?'<div class="tiny muted strong" style="margin-top:5px">RSVP 0のため</div>':'<div class="tiny muted strong" style="margin-top:5px">RSVP → Check-in</div>')+'</div></section>';
       }else if(communityFeatureView==="reach"){
         html+='<section class="section" id="reactionV2Panel" aria-live="polite"><div class="notice">🍀 Community DNAを読み込んでいます...</div></section>';
       }
     }
+    if(communityFeatureView==="insights"&&[meetupCount,caMeetups,totalCheckin,totalRsvp].some(v=>v==null)){
+      html+='<button class="btn section" data-community-retry>再取得</button>';
+    }
     html+='<div class="version">mirror '+VERSION+'</div>';
+    if(!isCurrent())return;
     app.innerHTML=html;
+    app.querySelectorAll("[data-community-retry]").forEach(b=>b.onclick=()=>{if(isCurrent())void renderCommunity(id)});
     document.getElementById("backMy").onclick=function(){
       if(communityFeatureView==="home"){go("my");return}
       communityFeatureView="home";
@@ -583,8 +630,11 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     app.querySelectorAll("[data-community-feature]").forEach(function(b){
       b.onclick=async function(){
         communityFeatureView=b.dataset.communityFeature||"home";
-        await renderCommunity(id);
-        requestAnimationFrame(function(){requestAnimationFrame(scrollToCommunityFeature)});
+        const task=renderCommunity(id), nextVersion=historyGeneration;
+        await task;
+        requestAnimationFrame(()=>requestAnimationFrame(()=>{
+          if(nextVersion===historyGeneration&&renderVersion===renderToken&&route()===currentRoute&&session?.user?.id===uid)scrollToCommunityFeature();
+        }));
       };
     });
     app.querySelectorAll("[data-community-period]").forEach(function(b){
@@ -604,8 +654,9 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
         const historySection=b.closest("section");
         const previousTop=historySection?historySection.getBoundingClientRect().top:null;
         meetupHistoryLimit=b.dataset.historyLimit==='all'?null:(Number(b.dataset.historyLimit)||25);
-        void renderCommunity(id).then(function(){
-          if(previousTop===null)return;
+        const task=renderCommunity(id), nextVersion=historyGeneration;
+        void task.then(function(){
+          if(previousTop===null||nextVersion!==historyGeneration||renderVersion!==renderToken||route()!==currentRoute||session?.user?.id!==uid)return;
           const heading=[...app.querySelectorAll("h2")].find(function(el){return el.textContent.includes("Meetup履歴")});
           const nextSection=heading&&heading.closest("section");
           if(!nextSection)return;
@@ -622,19 +673,21 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     });
     // PARTICIPANT_CSV_MOUNT_BEGIN
     const rosterPanel=await rosterReady;
+    if(!isCurrent())return;
     if(rosterPanel&&session){
       await rosterPanel.mountRosterCards({root:app,meetups:cardMeetups,client:client,publicKey:SUPABASE_KEY,
         getIdentity:function(){return {userId:session&&session.user.id,role:profile&&profile.role}},
-        isCurrent:function(){return route()==="community:"+id&&!!session&&profile&&(profile.role==="ca"||profile.role==="admin")}});
+        isCurrent:function(){return isCurrent()&&(profile.role==="ca"||profile.role==="admin")}});
     }
     // PARTICIPANT_CSV_MOUNT_END
     const historySelection=await historySelectionReady;
+    if(!isCurrent())return;
     const historyRoot=app.querySelector('.meetup-history');
     if(historySelection&&historyRoot&&historyVersion===historyGeneration&&session){
       const leave=await historySelection.mountHistorySelection({root:historyRoot,meetups:historyDisplayEntries.map(function(entry){return entry.m}),communityId:id,client,publicKey:SUPABASE_KEY,
         getIdentity:function(){return {userId:session&&session.user.id,role:profile&&profile.role}},
-        isCurrent:function(){return historyVersion===historyGeneration&&route()==='community:'+id&&!!session}});
-      if(historyVersion!==historyGeneration)leave();else historySelectionLeave=leave;
+        isCurrent});
+      if(!isCurrent())leave();else historySelectionLeave=leave;
     }
   }
 
@@ -809,10 +862,14 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     if(sendaiMapLeave){sendaiMapLeave();sendaiMapLeave=null;}
     if(settingsLeave){settingsLeave();settingsLeave=null;}
     // Full-roster card controls are scoped to each render; no legacy raffle panel remains.
-    const token=++renderToken;
+    const token=++renderToken, renderRoute=route();
     header();
     if(!session){if(token===renderToken)loginView();return}
-    if(!profile)await loadProfile();
+    if(!profile){
+      const loaded=await loadProfile(token);
+      if(token!==renderToken||route()!==renderRoute)return;
+      if(!loaded){profileUnavailable();return}
+    }
     if(token!==renderToken)return;
     header();
     let v=route();
