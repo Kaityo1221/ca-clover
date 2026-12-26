@@ -100,19 +100,24 @@ function rememberSession(s,token=currentToken){
  currentToken=s?token:null;
  const key=cacheKey();
  if(key){
-  if(s)sessionStorage.setItem(key,JSON.stringify({session:s,token:token||null}));
-  else sessionStorage.removeItem(key);
+  try{
+   if(s)sessionStorage.setItem(key,JSON.stringify({session:s,token:token||null}));
+   else sessionStorage.removeItem(key);
+  }catch(_){}
  }
 }
 function readCachedExchange(){
- const key=cacheKey(),raw=key&&sessionStorage.getItem(key);
+ const key=cacheKey();
+ if(!key)return null;
+ let raw;
+ try{raw=sessionStorage.getItem(key)}catch(_){return null}
  if(!raw)return null;
  try{
   const parsed=JSON.parse(raw);
   if(parsed&&parsed.session&&parsed.session.id)return{session:parsed.session,token:parsed.token||null};
   if(parsed&&parsed.id)return{session:parsed,token:null};
- }catch{}
- if(key)sessionStorage.removeItem(key);
+ }catch(_){}
+ try{sessionStorage.removeItem(key)}catch(_){}
  return null;
 }
 function renderNet(){
