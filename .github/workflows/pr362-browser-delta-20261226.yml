@@ -1,0 +1,194 @@
+name: PR 362 browser only delta (no deploy)
+on:
+  push:
+    branches: [qa/pr362-browser-delta-20261226]
+    paths: ['.github/workflows/pr362-browser-delta-20261226.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact PR candidate, not QA branch
+        uses: actions/checkout@v4
+        with:
+          ref: e970afe926dd0a3bc267c5f689f79abef0682c44
+          persist-credentials: false
+      - name: Verify candidate blobs
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = e970afe926dd0a3bc267c5f689f79abef0682c44
+          test "$(git hash-object docs/index.html)" = 8d0148ab6a9d40186bcfb841fc6a26f39c577fe5
+          test "$(git hash-object docs/home-clover-core.js)" = 1673a555b987da48f3c2d732bb56d18dc60f858f
+          test "$(git hash-object docs/community-period-inline.js)" = 87bfb4788405158351e9a611e6cef2056d29a4c5
+          test "$(git hash-object docs/home-clover.js)" = e941bf81c34d8450542ad4e7e606ccf96455f29f
+          echo CANDIDATE_HASHES=PASS
+      - name: Install isolated Chromium runner
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/pr362-browser"
+          npm install --prefix "$RUNNER_TEMP/pr362-browser" --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/pr362-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Browser-only delta B01-B06
+        run: |
+          set -eu
+          cat > "$RUNNER_TEMP/pr362-browser/browser.cjs" <<'BROWSER_JS'
+          const {chromium}=require('playwright');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');
+          const docs=path.join(process.env.GITHUB_WORKSPACE||process.cwd(),'docs');
+          const results=[];let browser;
+          const base={meetup_count:2,ca_meetup_count:1,rsvp_count:10,checkin_count:8};
+          const fixture=()=> {
+           window.fx={user:'u1',profileRole:{u1:'ca',u2:'pending'},errors:{},delay:{},summary:{90:{meetup_count:2,ca_meetup_count:1,rsvp_count:10,checkin_count:8}},calls:[],mounts:0,refresh:0};
+           const fx=window.fx;
+           window.CAAuth72={install(){}};
+           
+           function reply(table,filters,kind,select,args){
+            let id=filters.community_id||filters.id||'', user=filters.user_id||filters.owner_user_id||fx.user;
+            let key=table;
+            if(table==='profiles')key='profile:'+filters.id;
+            if(table==='communities'&&kind==='single')key='community:'+id;
+            if(table==='stamp_collections')key=select.includes('first_acquired_at')?'first':'collections';
+            if(table==='stamp_reunions')key='reunions';
+            if(table==='community_activity_summary')key='summary:'+args.p_days;
+            fx.calls.push(key);
+            const delay=fx.delay[key]||0, err=fx.errors[key], summary=fx.summary[args?.p_days]||{meetup_count:2,ca_meetup_count:1,rsvp_count:10,checkin_count:8};
+            let data=[];
+            if(table==='profiles')data={role:fx.profileRole[filters.id]||'ca',niantic_id:'test-'+filters.id,email:'test@example.invalid'};
+            if(table==='community_memberships')data=kind==='single'?{community_id:id}:[{community_id:'A'},{community_id:'B'}];
+            if(table==='communities')data=kind==='single'?{id,name:'Community '+id,prefecture:'東京',member_count:12,coverage:'complete',fetched_at:'2026-12-26T00:00:00Z'}:[{id:'A',name:'Community A',member_count:12,coverage:'complete'},{id:'B',name:'Community B',member_count:12,coverage:'complete'}];
+            if(table==='community_activity_summary')data=summary==='empty'?[]:[summary];
+            if(table==='stamp_collections')data=key==='first'?[]:[{id:'collection1',stamp_ca_member_id:'ca1'}];
+            if(table==='meetup_metric_snapshots')data=[];
+            return new Promise(resolve=>setTimeout(()=>resolve(err?{data:null,error:{message:'fixture failure'}}:{data,error:null}),delay));
+           }
+           function query(table,args={}){
+            let filters={},kind='list',select='';
+            const q={select(v){select=v;return q},eq(k,v){filters[k]=v;return q},in(){return q},order(){return q},limit(){return q},range(){return q},not(){return q},gt(){return q},gte(){return q},lt(){return q},lte(){return q},maybeSingle(){kind='single';return q},then(cb,rej){return reply(table,filters,kind,select,args).then(cb,rej)}};
+            return q;
+           }
+           const auth={getSession:async()=>({data:{session:{user:{id:fx.user,email:'test@example.invalid'}}}}),onAuthStateChange(cb){fx.authChange=cb;return {data:{subscription:{unsubscribe(){}}}}},signOut:async()=>({error:null})};
+           window.supabase={createClient(){return {auth,from:query,rpc:(t,a)=>query(t,a),functions:{invoke:async()=>{fx.refresh++;return {data:{status:'noop'}}}}}}};
+          };
+          const modules={
+           'meetup-history-loader.mjs':'export async function loadMeetupHistory(){return []}',
+           'meetup-history-categories.mjs':'export const MEETUP_CATEGORIES=[["all","すべて"]];export function classifyMeetup(){return "all"};',
+           'meetup-metrics.mjs':'export async function applyLatestMetrics(){}',
+           'meetup-roster-ui.mjs':'export async function mountRosterCards(o){if(o.isCurrent())window.fx.mounts++}',
+           'meetup-history-selection.mjs':'export async function mountHistorySelection(o){return ()=>{}}',
+           'sendai-map.mjs':'export function mountSendaiMap(){return ()=>{}}'
+          };
+          async function page(config={},url='index.html#community:A',rosterDelay=0){
+           const ctx=await browser.newContext({viewport:{width:390,height:844},locale:'ja-JP',deviceScaleFactor:2,hasTouch:true,isMobile:true,serviceWorkers:'block'});const p=await ctx.newPage();const errors=[];p.on('pageerror',e=>errors.push(String(e)));p.errors=errors;
+           await p.addInitScript(fixture);
+           await p.route('**/*',async r=>{
+            const u=new URL(r.request().url()),name=u.pathname.split('/').pop();
+            if(u.hostname!=='fixture.invalid')return r.fulfill({status:200,contentType:'application/javascript',body:''}); // No request reaches a remote host
+            if(name==='index.html'){let s=fs.readFileSync(path.join(docs,name),'utf8');s=s.replace('<head>','<head><script>Object.assign(window.fx,'+JSON.stringify(config)+');</script>');return r.fulfill({contentType:'text/html',body:s});}
+            if(name==='home-test.html')return r.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width,initial-scale=1"><script>Object.assign(window.fx,'+JSON.stringify(config)+')</script><section><h2>あなたのCommunity</h2><button data-community="A">A</button></section><script src="/home-clover-core.js"></script>'});
+            if(name==='meetup-roster-ui.mjs'&&rosterDelay)await new Promise(x=>setTimeout(x,rosterDelay));
+            if(modules[name])return r.fulfill({contentType:'application/javascript',body:modules[name]});
+            // Route only the four changed scripts; unrelated UI, backend, external CDN all stubbed.
+            if(['home-clover.js','home-clover-core.js','community-period-inline.js','monthly-clover.js'].includes(name))return r.fulfill({contentType:'application/javascript',body:fs.readFileSync(path.join(docs,name),'utf8')});
+            return r.fulfill({status:200,contentType:name?.endsWith('.css')?'text/css':'application/javascript',body:''});
+           });
+           await p.goto('http://fixture.invalid/'+url,{waitUntil:'domcontentloaded'});return p;
+          }
+          async function visible(p,selector){await p.locator(selector).first().waitFor({state:'visible',timeout:5000})}
+          async function insights(p){await visible(p,'[data-community-feature="insights"]');await p.locator('[data-community-feature="insights"]').click();await visible(p,'.grid.g4 .metric')}
+          async function values(p){return p.locator('.grid.g4 .metric b').allTextContents()}
+          async function run(id,fn){try{const p=await fn();assert.deepEqual(p?.errors||[],[]);results.push({id,status:'PASS'});console.log(id,'PASS')}catch(e){results.push({id,status:'FAIL',error:String(e)});console.log(id,'FAIL',String(e))}finally{for(const ctx of browser.contexts())await ctx.close()}}
+          (async()=>{
+           browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-background-networking']});
+           // These are DOM/event/layout integration checks, not the prior T01-T16 VM suite.
+           const only=process.env.BROWSER_CASE||'all';
+           const check=async(id,fn)=>{if(only==='all'||only.split(',').includes(id))await run(id,fn)};
+           await check('B01',async()=>{
+             const p=await page({summary:{90:{...base,checkin_count:null}}});
+             await insights(p);
+             assert.deepEqual(await values(p),['2','1','未取得','未取得']);
+             const button=p.locator('[data-community-retry]').first();
+             await button.waitFor({state:'visible'});
+             await p.evaluate(()=>fx.summary[90].checkin_count=8);
+             const bounds=await button.boundingBox();assert(bounds&&bounds.x>=0&&bounds.x+bounds.width<=392,'retry button outside mobile viewport');
+             await button.click();
+             await p.waitForFunction(()=>[...document.querySelectorAll('.grid.g4 .metric b')][2]?.textContent==='8');
+             assert.equal(await p.locator('[data-community-retry]').count(),0);
+             return p;
+           });
+           await check('B02',async()=>{
+             const p=await page({errors:{'summary:30':true},summary:{90:base,30:{...base,checkin_count:3}}});
+             await insights(p);
+             await p.waitForFunction(()=>[...document.scripts].some(s=>s.src.includes('community-period-inline.js')));
+             await p.locator('[data-community-period="30"]').click();
+             const error=p.locator('[data-period-error="insights"]');
+             await error.waitFor({state:'visible',timeout:8000});
+             assert.equal(await p.locator('.grid.g4 .metric').count(),0,'old period metrics visible');
+             await p.evaluate(()=>fx.errors['summary:30']=false);
+             await error.getByRole('button',{name:'再取得'}).click();
+             await p.waitForFunction(()=>[...document.querySelectorAll('.grid.g4 .metric b')][2]?.textContent==='3');
+             assert.equal(await error.count(),0);
+             return p;
+           });
+           await check('B03',async()=>{
+             const p=await page({errors:{first:true}},'home-test.html#my');
+             await visible(p,'[data-clover-retry]');
+             const before=await p.evaluate(()=>fx.calls.length);
+             await p.evaluate(()=>document.body.appendChild(document.createElement('div')));
+             await p.waitForTimeout(650);
+             assert.equal(await p.evaluate(()=>fx.calls.length),before,'mutation observer retried failure');
+             assert.equal(await p.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('ca-clover-stage:')).length),0);
+             assert.equal(await p.evaluate(()=>CAHomeCloverCurrent.models.length),0);
+             await p.evaluate(()=>fx.errors.first=false);
+             await p.locator('[data-clover-retry]').click();
+             await visible(p,'[data-monthly-clover]');
+             assert.equal(await p.evaluate(()=>CAHomeCloverCurrent.models.length),1);
+             assert.equal(await p.locator('[data-clover-retry]').count(),0);
+             return p;
+           });
+           await check('B04',async()=>{
+             const p=await page({delay:{'community:A':500}},'index.html#community:A');
+             await p.waitForFunction(()=>fx.calls.includes('community:A'));
+             await p.evaluate(()=>location.hash='community:B');
+             await p.locator('h1').filter({hasText:'Community B'}).waitFor({state:'visible'});
+             await p.waitForTimeout(650);
+             assert.match(await p.locator('h1').innerText(),/Community B/);
+             assert.equal(await p.getByRole('heading',{name:'Community A',exact:true}).count(),0);
+             await p.evaluate(()=>location.hash='my');
+             await p.locator('h1').filter({hasText:'My Community'}).waitFor({state:'visible'});
+             assert.equal(await p.locator('[data-community-feature]').count(),0);
+             return p;
+           });
+           await check('B05',async()=>{
+             const p=await page({errors:{'profile:u1':true}},'index.html#my');
+             await visible(p,'#retryProfile');
+             assert.equal(await p.locator('#submitClaim').count(),0);
+             await p.evaluate(()=>fx.errors['profile:u1']=false);
+             await p.locator('#retryProfile').click();
+             await visible(p,'[data-community="A"]');
+             assert.equal(await p.locator('#submitClaim').count(),0);
+             await p.evaluate(()=>{fx.user='u2';fx.authChange('SIGNED_IN',{user:{id:'u2',email:'u2@example.invalid'}})});
+             await visible(p,'#submitClaim');
+             assert.equal(await p.locator('#retryProfile').count(),0);
+             return p;
+           });
+           await check('B06',async()=>{
+             const p=await page({delay:{'summary:30':500},summary:{90:base,30:{...base,checkin_count:3},180:{...base,checkin_count:18}}});
+             await insights(p);
+             await p.locator('[data-community-period="30"]').click();
+             await p.waitForFunction(()=>fx.calls.includes('summary:30'));
+             await p.locator('[data-community-period="180"]').click();
+             await p.waitForFunction(()=>[...document.querySelectorAll('.grid.g4 .metric b')][2]?.textContent==='18');
+             await p.waitForTimeout(600);
+             assert.equal((await values(p))[2],'18');
+             const versions=await p.evaluate(()=>[...document.scripts].map(s=>s.src));
+             for(const name of ['home-clover.js','home-clover-core.js','community-period-inline.js'])assert(versions.some(x=>x.includes(name+'?v=20261226-reliability1')),name);
+             return p;
+           });
+           await browser.close();
+           console.log('BROWSER_RESULT='+JSON.stringify(results));
+           console.log('BROWSER_PASS='+results.filter(x=>x.status==='PASS').length+' BROWSER_FAIL='+results.filter(x=>x.status==='FAIL').length);
+           if(!results.length||results.some(x=>x.status==='FAIL'))process.exitCode=1;
+          })().catch(e=>{console.error(e);process.exit(1)});
+          BROWSER_JS
+          NODE_PATH="$RUNNER_TEMP/pr362-browser/node_modules" node "$RUNNER_TEMP/pr362-browser/browser.cjs"
