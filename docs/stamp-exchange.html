@@ -25,6 +25,16 @@ a{text-decoration:none;color:inherit}button{font:inherit;cursor:pointer}.wrap{ma
 .confirm{margin-top:15px;font-size:18px;font-weight:950}.twocol{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 .wait{margin-top:15px;border-radius:18px;background:#edf5e8;padding:14px;text-align:center;font-size:13px;font-weight:950;color:#587848}
 video{width:100%;aspect-ratio:3/4;object-fit:cover;background:#111;border-radius:24px}.hidden{display:none}.foot{margin-top:14px;text-align:center;font-size:10px;line-height:1.5;font-weight:800;color:#9a8b7e}
+
+.hatch-overlay{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:rgba(255,248,239,.96);pointer-events:none;animation:hatch-fade 2.5s both}
+.hatch-egg{transform-origin:80px 80px;animation:hatch-shake .8s both}
+.hatch-top{animation:hatch-top 2.5s both}.hatch-bottom{animation:hatch-bottom 2.5s both}.hatch-spark{animation:hatch-spark 2.5s both}
+@keyframes hatch-shake{0%,100%{transform:rotate(0)}25%,75%{transform:rotate(-9deg)}50%{transform:rotate(9deg)}}
+@keyframes hatch-top{0%,32%{transform:translateY(0)}60%,100%{transform:translateY(-35px)}}
+@keyframes hatch-bottom{0%,32%{transform:translateY(0)}60%,100%{transform:translateY(20px)}}
+@keyframes hatch-spark{0%,32%{opacity:0}55%,85%{opacity:1}100%{opacity:0}}
+@keyframes hatch-fade{0%,85%{opacity:1}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.hatch-overlay{display:none}}
 </style>
 <link rel="stylesheet" href="./clover-global-home.css?v=20261113-home1">
 </head>
@@ -227,6 +237,29 @@ function resultTitle(){
  const mine=arr.find(x=>x&&x.user_id===currentUser.id);
  return mine&&mine.status==="reunion"?"また会えた！":mine&&mine.status==="duplicate_same_day"?"本日の再会は記録済み":"メダル交換完了！";
 }
+
+// Temporary Hatch Day presentation; no exchange or database changes.
+const hatchSeen=new Set();
+function showHatch(){
+ let overlay;
+ try{
+  if(!currentSession||currentSession.status!=="completed"||!currentSession.id)return;
+  const day=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+  if(day!=="2026-12-26")return;
+  const key="clover-hatch:"+currentSession.id;
+  if(hatchSeen.has(key))return;
+  try{if(sessionStorage.getItem(key))return}catch(_){}
+  hatchSeen.add(key);
+  try{sessionStorage.setItem(key,"1")}catch(_){}
+  overlay=document.createElement("div");
+  overlay.className="hatch-overlay";
+  overlay.setAttribute("aria-hidden","true");
+  overlay.innerHTML='<svg viewBox="0 0 160 160" width="160" height="160"><g class="hatch-egg"><g class="hatch-top"><path d="M35 80 C35 42 58 12 80 12 S125 42 125 80 L110 74 95 84 80 74 65 84 50 74 Z" fill="#fff3d5" stroke="#cbb58d" stroke-width="2"/><ellipse cx="65" cy="49" rx="13" ry="17" fill="#82b66b"/></g><g class="hatch-bottom"><path d="M35 80 L50 74 65 84 80 74 95 84 110 74 125 80 C125 126 106 145 80 145 S35 126 35 80Z" fill="#fff3d5" stroke="#cbb58d" stroke-width="2"/><ellipse cx="97" cy="109" rx="15" ry="11" fill="#82b66b"/></g></g><text class="hatch-spark" x="80" y="90" text-anchor="middle" font-size="38">✨</text></svg>';
+  setTimeout(()=>overlay.remove(),2500);
+  document.body.appendChild(overlay);
+ }catch(_){if(overlay)overlay.remove()}
+}
+
 function render(){
  if(!currentUser){app.innerHTML='<div class="notice warn center">ログインを確認中...</div>';return}
  let html="";
@@ -261,6 +294,7 @@ function render(){
  const reset=document.getElementById("reset");if(reset)reset.onclick=()=>{rememberSession(null,null);message="";render()};
  const check=document.getElementById("checkState");if(check)check.onclick=()=>refresh(true);
  window.CACommunityIcon.bind(app);
+ showHatch();
  if(currentToken&&currentSession&&currentSession.status==="open"&&document.getElementById("qr")){
   const q=document.getElementById("qr");q.innerHTML="";
   const url=ROOT+"stamp-exchange.html?t="+encodeURIComponent(currentToken);
