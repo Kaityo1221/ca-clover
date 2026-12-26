@@ -121,6 +121,8 @@ async function testMedal(browser,name){
   await page.locator('#caMedalPhotoRow:not([hidden])').waitFor({timeout:12000});
   await page.locator('#caMedalExchangeMessage:not([hidden])').waitFor({timeout:12000});
   assert.ok((await page.locator('#caMedalExchangeText').textContent()).includes('東京から来ました！'),'greeting missing on medal');
+  await page.locator('#caMedalPhoto:not([hidden])').waitFor({state:'visible',timeout:12000});
+  await page.waitForFunction(()=>{const img=document.getElementById('caMedalPhoto');return img.complete&&img.naturalWidth>0;},{},{timeout:12000});
   const boxes=await page.evaluate(()=>{
    const box=id=>{const b=document.querySelector(id).getBoundingClientRect();return{x:b.x,y:b.y,width:b.width,height:b.height,bottom:b.bottom,right:b.right}};
    return {row:box('#caMedalPhotoRow'),avatar:box('.ca-medal-speaker-avatar'),photo:box('#caMedalPhoto'),bubble:box('#caMedalExchangeMessage'),medal:box('#stampZoom2D'),modal:box('.stampmodal')};

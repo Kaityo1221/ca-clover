@@ -1,0 +1,32 @@
+name: Portrait wait delta
+on:
+  push:
+    branches: [fix/profile-photo-test-wait]
+    paths: ['.github/workflows/photo-wait-delta.yml']
+permissions:
+  contents: read
+jobs:
+  delta:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.56.1
+      - run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/test-profile-photo-browser-isolated.mjs')
+          s=p.read_text()
+          start=s.index('async function testMedal(')
+          end=s.index(" for(const mode of ['missing','error'])",start)
+          tail=s.index('try{\n const configured=')
+          s=s[:start]+s[start:end].replace('[320,375,390,430]','[375]')+'}\n'+s[tail:]
+          a=s.index('  try{await testUniversalCloverHome')
+          b=s.index('\n  finally',a)
+          s=s[:a]+'  try{await testMedal(browser,name)}'+s[b:]
+          p.write_text(s)
+          PY
+          QA_CHROME_BIN="$(command -v google-chrome)" CA_PHOTO_QA_BROWSERS=chromium node scripts/test-profile-photo-browser-isolated.mjs
