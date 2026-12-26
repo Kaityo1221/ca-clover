@@ -384,10 +384,14 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
   const communityFetchTimes=new Map();
   function retainedCommunityFetchTime(userId,id,communityTime,metricTime){
     const key=JSON.stringify([userId,id]);
-    const times=[communityFetchTimes.get(key),communityTime,metricTime].filter(v=>typeof v==="string"&&v.trim()).map(v=>Date.parse(v)).filter(Number.isFinite);
+    const storageKey="ca-clover:last-fetch:"+key;
+    let stored=null;
+    try{stored=sessionStorage.getItem(storageKey)}catch{}
+    const times=[communityFetchTimes.get(key),stored,communityTime,metricTime].filter(v=>typeof v==="string"&&v.trim()).map(v=>Date.parse(v)).filter(Number.isFinite);
     if(!times.length)return null;
     const latest=new Date(Math.max(...times)).toISOString();
     communityFetchTimes.set(key,latest);
+    try{sessionStorage.setItem(storageKey,latest)}catch{}
     return latest;
   }
   function latestCommunityFetchLabel(communityTime,metricTime){
