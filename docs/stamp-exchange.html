@@ -59,6 +59,7 @@ const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persi
 window.CAAuth72.install(client,{redirectTo:"https://kaityo1221.github.io/ca-clover/"});
 const app=document.getElementById("app");
 let currentSession=null,currentToken=null,currentUser=null,pollTimer=null,countTimer=null,stream=null,scanFrame=null,busy=false,message="",online=navigator.onLine,phase="idle";
+let statusPending=false,generation=0,booting=true;
 function e(v){return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c])}
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function invokeOnce(body){
@@ -83,12 +84,13 @@ async function invoke(body,options){
  const retry=options&&options.retry===true,attempts=Math.max(1,(options&&options.attempts)||3);
  let last=null;
  for(let attempt=1;attempt<=attempts;attempt++){
+  if(options?.valid&&!options.valid())throw new Error("stale status");
   if(!navigator.onLine)last=new Error("通信がオフラインです");
   else{
    try{return await invokeOnce(body)}catch(error){last=error}
   }
   if(!retry||attempt===attempts)break;
-  phase="retrying";renderNet();await sleep(500*Math.pow(2,attempt-1));
+  if(!options?.valid||options.valid()){phase="retrying";renderNet()}else throw new Error("stale status");await sleep(500*Math.pow(2,attempt-1));
  }
  throw last instanceof Error?last:new Error(String(last||"通信エラー"));
 }
@@ -139,26 +141,34 @@ function tokenFrom(raw){
 function clearTimers(){if(pollTimer)clearInterval(pollTimer);pollTimer=null;if(countTimer)clearInterval(countTimer);countTimer=null}
 function setSession(s){rememberSession(s);render();startPolling()}
 async function createQr(){
- if(busy||!online)return;busy=true;phase="connecting";message="";renderNet();render();stopCamera();
+ if(booting||busy||!online)return;generation++;busy=true;phase="connecting";message="";renderNet();render();stopCamera();
  try{const d=await invoke({action:"create"});currentToken=d.token;setSession(d.session)}
  catch(err){message=err.message||String(err);render()}
  finally{busy=false;phase="idle";renderNet();render()}
 }
 async function claimToken(token){
- if(busy)return;busy=true;phase="connecting";message="";stopCamera();renderNet();render();
+ if(booting||busy)return;generation++;busy=true;phase="connecting";message="";stopCamera();renderNet();render();
  try{const d=await invoke({action:"claim",token},{retry:true});currentToken=null;history.replaceState({},"",location.pathname);setSession(d.session)}
  catch(err){message=err.message||String(err);render()}
  finally{busy=false;phase="idle";renderNet();render()}
 }
 async function refresh(showPhase){
- if(!currentSession||!online)return;
+ if(booting||busy||statusPending||!currentSession||!online)return;
+ const id=currentSession.id,epoch=generation;
+ const valid=()=>epoch===generation&&currentSession?.id===id&&!busy&&!booting&&online;
+ statusPending=true;
  if(showPhase){phase="checking";renderNet()}
- try{const d=await invoke({action:"status",sessionId:currentSession.id},{retry:true});rememberSession(d.session);if(showPhase)message=null;render()}
- catch(err){if(showPhase){message=err.message||String(err);render()}}
- finally{if(showPhase){phase="idle";renderNet()}}
+ try{
+  const d=await invoke({action:"status",sessionId:id},{retry:true,valid});
+  if(!valid()||!d.session||d.session.id!==id)return;
+  if(["completed","cancelled","expired"].includes(currentSession.status)&&d.session.status!==currentSession.status)return;
+  if(currentSession.status==="paired"&&d.session.status==="open")return;
+  rememberSession(d.session);if(showPhase)message=null;render();
+ }catch(err){if(valid()&&showPhase){message=err.message||String(err);render()}}
+ finally{statusPending=false;if(valid()){phase="idle";renderNet()}}
 }
 async function confirmExchange(){
- if(!currentSession||busy||!online)return;busy=true;phase="saving";message="";renderNet();render();
+ if(booting||!currentSession||busy||!online)return;generation++;busy=true;phase="saving";message="";renderNet();render();
  try{const d=await invoke({action:"confirm",sessionId:currentSession.id},{retry:true});setSession(d.session)}
  catch(err){
   phase="checking";renderNet();
@@ -173,14 +183,14 @@ async function confirmExchange(){
  finally{busy=false;phase="idle";renderNet();render()}
 }
 async function cancelExchange(){
- if(!currentSession||busy)return;busy=true;phase="connecting";renderNet();render();
+ if(booting||!currentSession||busy)return;generation++;busy=true;phase="connecting";renderNet();render();
  try{const d=await invoke({action:"cancel",sessionId:currentSession.id},{retry:true});currentToken=null;setSession(d.session)}
  catch(err){message=err.message||String(err);render()}
  finally{busy=false;phase="idle";renderNet();render()}
 }
 async function switchToScanner(){
- if(busy||!online)return;
- busy=true;phase="connecting";message="";renderNet();render();stopCamera();
+ if(booting||busy||!online)return;
+ generation++;busy=true;phase="connecting";message="";renderNet();render();stopCamera();
  try{
   if(currentSession&&currentSession.status==="open"){
    await invoke({action:"cancel",sessionId:currentSession.id},{retry:true});
@@ -201,6 +211,7 @@ function startPolling(){
  countTimer=setInterval(render,250);
 }
 async function startScanner(){
+ if(booting||busy)return;
  if(!online){message="QRの読み取りには通信接続が必要です。";render();return}
  message="";render();
  try{
@@ -267,14 +278,14 @@ function render(){
   html+='<div class="eventmode"><div class="k">🎪 EVENT MODE ON</div><div class="n">'+e(currentSession.event.name||"イベント")+'</div><div class="m">📍 '+e(currentSession.event.location||"場所未設定")+' ・ '+e(currentSession.event.timezone||"Asia/Tokyo")+'<br>この交換にはイベント名・場所・現地日付が自動で記録されます。</div></div>';
  }
  if(!currentSession){
-  html+='<div class="grid"><button id="showQr" class="btn primary" '+(busy||!online?"disabled":"")+'>QRを見せる</button><button id="scanQr" class="btn outline" '+(busy||!online?"disabled":"")+'>QRを読み取る</button></div>';
+  html+='<div class="grid"><button id="showQr" class="btn primary" '+(booting||busy||!online?"disabled":"")+'>QRを見せる</button><button id="scanQr" class="btn outline" '+(booting||busy||!online?"disabled":"")+'>QRを読み取る</button></div>';
  }else if(currentSession.status==="open"&&currentSession.my_role==="issuer"){
   html+=qrHtml();
-  html+='<button id="switchToScan" class="btn outline" style="width:100%;margin-top:12px" '+(busy||!online?"disabled":"")+'>QRを読み取る</button>';
+  html+='<button id="switchToScan" class="btn outline" style="width:100%;margin-top:12px" '+(booting||busy||!online?"disabled":"")+'>QRを読み取る</button>';
  }else if(currentSession.status==="paired"&&currentSession.partner){
   const p=currentSession.partner;
   html+='<div class="person"><div class="avatar"><span>🍀</span>'+window.CACommunityIcon.img(client,p.community,'alt=""')+'</div><div class="name">'+e(p.trainer_name)+'</div><div class="community">'+e(p.community.name)+'</div><div class="pref">'+e(p.community.prefecture||"")+'</div></div>';
-  if(!currentSession.my_confirmed)html+='<div class="confirm center">交換しますか？</div><div class="twocol"><button id="cancelExchange" class="btn mutedbtn" '+(busy||!online?"disabled":"")+'>やめる</button><button id="confirmExchange" class="btn primary" '+(busy||!online?"disabled":"")+'>'+(phase==="saving"?"保存中...":"OK")+'</button></div>';
+  if(!currentSession.my_confirmed)html+='<div class="confirm center">交換しますか？</div><div class="twocol"><button id="cancelExchange" class="btn mutedbtn" '+(booting||busy||!online?"disabled":"")+'>やめる</button><button id="confirmExchange" class="btn primary" '+(booting||busy||!online?"disabled":"")+'>'+(phase==="saving"?"保存中...":"OK")+'</button></div>';
   else html+='<div class="wait">あなたはOK済みです。相手の確認を待っています 🍀</div>';
  }else if(currentSession.status==="completed"){
   html+='<div class="center" style="margin-top:24px"><div style="font-size:54px">🎉</div><h2 class="title">'+e(resultTitle())+'</h2><p class="desc">'+e(currentSession.partner?currentSession.partner.trainer_name:"相手")+'さんとの交換を保存しました。</p>'+(currentSession.event?'<p class="small" style="color:#9a3412;font-weight:900">🎪 '+e(currentSession.event.name||"イベント")+' ・ '+e(currentSession.event.location||"場所未設定")+'</p>':'')+'<a class="btn primary" style="display:block;margin-top:18px" href="./stamp-rally.html?v=20261015-offset012">メダル一覧へ戻る</a></div>';
@@ -291,7 +302,7 @@ function render(){
  const sw=document.getElementById("switchToScan");if(sw)sw.onclick=switchToScanner;
  const co=document.getElementById("confirmExchange");if(co)co.onclick=confirmExchange;
  const ca=document.getElementById("cancelExchange");if(ca)ca.onclick=cancelExchange;
- const reset=document.getElementById("reset");if(reset)reset.onclick=()=>{rememberSession(null,null);message="";render()};
+ const reset=document.getElementById("reset");if(reset)reset.onclick=()=>{if(booting||busy)return;generation++;rememberSession(null,null);message="";render()};
  const check=document.getElementById("checkState");if(check)check.onclick=()=>refresh(true);
  window.CACommunityIcon.bind(app);
  showHatch();
@@ -312,6 +323,7 @@ async function boot(){
  const cached=readCachedExchange();
  const t=new URLSearchParams(location.search).get("t");
  if(t){
+  booting=false;
   rememberSession(null,null);
   renderNet();render();
   claimToken(t.trim());
@@ -364,11 +376,12 @@ async function boot(){
   }
   finally{phase="idle";renderNet()}
  }
+ booting=false;render();
 }
-window.addEventListener("online",()=>{online=true;message="";renderNet();if(currentSession)refresh(true);startPolling()});
-window.addEventListener("offline",()=>{online=false;renderNet();clearTimers()});
+window.addEventListener("online",()=>{online=true;message="";renderNet();if(!booting&&currentSession)refresh(true);if(!booting)startPolling()});
+window.addEventListener("offline",()=>{online=false;generation++;renderNet();clearTimers()});
 window.addEventListener("beforeunload",stopCamera);
-boot();
+boot().finally(()=>{booting=false;renderNet();if(currentSession)startPolling()});
 })();
 </script>
 <script src="./clover-global-home.js?v=20261113-home1"></script>
