@@ -1,0 +1,151 @@
+name: PR359 last fetch residual browser only (No Deploy)
+on:
+  push:
+    branches: [qa-pr359-last-fetch-browser-only-20261226]
+    paths: ['.github/workflows/pr359-last-fetch-residual-browser.yml']
+permissions:
+  contents: read
+jobs:
+  three-residual-cases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Validate frozen candidate and QA-only change
+        run: |
+          test "$(git rev-parse HEAD^)" = "608c321af8f0d0b10d1f233fbc0e1b53579727d6"
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/pr359-last-fetch-residual-browser.yml"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install existing browser runtime version (WebKit only)
+        run: |
+          npm install --prefix /tmp/clover-pr359-qa --no-audit --no-fund --ignore-scripts playwright@1.62.1
+          /tmp/clover-pr359-qa/node_modules/.bin/playwright install --with-deps webkit
+      - name: Run precisely three residual cases against unchanged Pages candidate
+        env:
+          PLAYWRIGHT_RUNTIME: /tmp/clover-pr359-qa/node_modules
+        run: |
+          cat > scripts/ci/pr359-last-fetch-residual-runner.mjs <<'PR359_JS'
+          import assert from 'node:assert/strict';
+          import {mkdir,writeFile} from 'node:fs/promises';
+          import {createRequire} from 'node:module';
+          import {join,resolve} from 'node:path';
+          import {startPreview} from './serve-meetup-mobile-preview.mjs';
+          const require=createRequire(join(resolve(process.env.PLAYWRIGHT_RUNTIME),'playwright/package.json'));
+          const {webkit,devices}=require('playwright');
+          const out=resolve('qa-artifacts/pr359-last-fetch');await mkdir(out,{recursive:true});
+          const preview=await startPreview();
+          const browser=await webkit.launch({headless:true});
+          const results=[];
+          const labelText='最終データ取得：12/26 09:12:34';
+          const selector='p[title="最後に取得できたデータの時刻。一部取得を含みます"]';
+          function replaceOnce(html,needle,replacement){
+            assert.equal(html.split(needle).length,2,'fixture anchor '+needle);
+            return html.replace(needle,replacement);
+          }
+          async function prepare(context){
+            await context.route('**/*',async route=>{
+              const url=new URL(route.request().url());
+              if(url.origin!==new URL(preview.url).origin)return route.abort();
+              if(url.pathname!=='/docs/index.html')return route.continue();
+              const res=await route.fetch();
+              let html=await res.text();
+              html=replaceOnce(html,'const count=data.length;',`
+                const qaMode=sessionStorage.getItem('pr359-qa-mode')||'success';
+                if(table==='communities')data=data.map(row=>({...row,fetched_at:'2026-12-25T23:00:00Z'}));
+                if(table==='meetup_metric_snapshots'){
+                  window.__fixture.qaObservation=(window.__fixture.qaObservation||[]).concat(qaMode);
+                  if(qaMode==='failure')return Promise.resolve({data:null,error:{message:'synthetic observation read failure'}}).then(ok,bad);
+                  data=[{observed_at:'2026-12-26T00:12:34Z'}];
+                }
+                const count=data.length;`);
+              html=replaceOnce(html,'functions:{invoke:async()=>({data:{},error:null})}',`functions:{invoke:async(name)=>{
+                const mode=sessionStorage.getItem('pr359-qa-mode')||'success';
+                if(name==='community-refresh-lite')window.__fixture.qaRefresh=(window.__fixture.qaRefresh||[]).concat(mode);
+                return mode==='failure'?{data:null,error:{message:'synthetic refresh failure'}}:{data:{status:'updated'},error:null};
+              }}`);
+              await route.fulfill({response:res,body:html});
+            });
+            const page=await context.newPage();
+            page.setDefaultTimeout(15000);
+            return page;
+          }
+          async function expectLabel(page){
+            const label=page.locator(selector);
+            await label.waitFor({state:'visible'});
+            await page.waitForFunction(({selector,labelText})=>document.querySelector(selector)?.textContent===labelText,{selector,labelText});
+            assert.equal(await label.textContent(),labelText);
+            return label;
+          }
+          async function initial(page){
+            await page.goto(preview.url);
+            await expectLabel(page);
+            assert.ok(await page.evaluate(()=>window.__fixture.qaObservation?.includes('success')));
+          }
+          async function failureMode(page){await page.evaluate(()=>sessionStorage.setItem('pr359-qa-mode','failure'));}
+          async function failureEvidence(page){
+            await page.waitForFunction(()=>window.__fixture.qaObservation?.includes('failure')&&window.__fixture.qaRefresh?.includes('failure'));
+            await expectLabel(page);
+            return await page.evaluate(()=>({observation:window.__fixture.qaObservation,refresh:window.__fixture.qaRefresh,label:document.querySelector('p[title="最後に取得できたデータの時刻。一部取得を含みます"]').textContent}));
+          }
+          async function test(name,fn){
+            const context=await browser.newContext({...devices['iPhone 13'],locale:'ja-JP',timezoneId:'Asia/Tokyo'});
+            let page;
+            try{
+              page=await prepare(context);
+              const evidence=await fn(page);
+              await page.screenshot({path:join(out,name+'.png')});
+              results.push({name,status:'PASS',evidence});console.log('PASS '+name+' '+JSON.stringify(evidence));
+            }catch(e){
+              results.push({name,status:'FAIL',error:String(e.stack||e)});console.error('FAIL '+name+' '+String(e.stack||e));
+              if(page)await page.screenshot({path:join(out,name+'-FAIL.png')}).catch(()=>{});
+            }finally{await context.close();}
+          }
+          try{
+            await test('T03-observation-read-failure-retains-time',async page=>{
+              await initial(page);await failureMode(page);
+              await page.locator('#backMy').click();
+              const button=page.locator('[data-community]').filter({hasText:'私のCommunityを知る'});
+              await button.waitFor();await button.click();
+              return await failureEvidence(page);
+            });
+            await test('T03-reload-retains-time',async page=>{
+              await initial(page);await failureMode(page);
+              await page.reload();
+              const evidence=await failureEvidence(page);
+              assert.equal(await page.evaluate(()=>performance.getEntriesByType('navigation')[0].type),'reload');
+              return {...evidence,navigation:'reload'};
+            });
+            await test('T05-iPhone-WebKit-display',async page=>{
+              await initial(page);const label=await expectLabel(page);
+              await label.scrollIntoViewIfNeeded();
+              const evidence=await label.evaluate(el=>{
+                const rect=el.getBoundingClientRect(), range=document.createRange();range.selectNodeContents(el);
+                const text=range.getBoundingClientRect(),style=getComputedStyle(el);
+                return {text:el.textContent,viewport:innerWidth,screen:screen.width,documentWidth:document.documentElement.scrollWidth,rect:{left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom},textRect:{left:text.left,right:text.right,top:text.top,bottom:text.bottom},fontSize:parseFloat(style.fontSize),visible:style.visibility,userAgent:navigator.userAgent,innerHeight};
+              });
+              assert.match(evidence.userAgent,/iPhone/);
+              assert.equal(evidence.viewport,390);
+              assert.ok(evidence.documentWidth<=evidence.viewport);
+              assert.ok(evidence.fontSize>=11&&evidence.visible==='visible');
+              assert.ok(evidence.textRect.left>=0&&evidence.textRect.right<=evidence.viewport+1&&evidence.textRect.top>=0&&evidence.textRect.bottom<=evidence.innerHeight+1);
+              assert.ok(evidence.textRect.left>=evidence.rect.left-1&&evidence.textRect.right<=evidence.rect.right+1);
+              return evidence;
+            });
+          }finally{
+            await browser.close();await new Promise(r=>preview.server.close(r));
+            await writeFile(join(out,'results.json'),JSON.stringify({target:'608c321af8f0d0b10d1f233fbc0e1b53579727d6',engine:'WebKit iPhone 13 emulation',results},null,2));
+          }
+          if(results.length!==3||results.some(x=>x.status!=='PASS'))process.exitCode=1;
+          PR359_JS
+          node scripts/ci/pr359-last-fetch-residual-runner.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr359-last-fetch-residual-evidence
+          path: qa-artifacts/pr359-last-fetch
+          retention-days: 7
