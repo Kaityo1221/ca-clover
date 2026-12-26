@@ -59,6 +59,12 @@ const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persi
 window.CAAuth72.install(client,{redirectTo:"https://kaityo1221.github.io/ca-clover/"});
 const app=document.getElementById("app");
 let currentSession=null,currentToken=null,currentUser=null,pollTimer=null,countTimer=null,stream=null,scanFrame=null,busy=false,message="",online=navigator.onLine,phase="idle";
+let statusPending=false,generation=0,booting=true;
+let scannerActive=false,cameraGeneration=0;
+let cancelUncertain=false,resumeUncertain=false,pendingToken=null;
+const uncertainMessage="交換状態を確認できませんでした。前回の交換情報を保持しています。通信状態を確認してから、状態を再確認してください。";
+const blocked=()=>cancelUncertain||resumeUncertain;
+const ended=s=>s&&["cancelled","expired"].includes(s.status);
 function e(v){return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c])}
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function invokeOnce(body){
@@ -83,12 +89,13 @@ async function invoke(body,options){
  const retry=options&&options.retry===true,attempts=Math.max(1,(options&&options.attempts)||3);
  let last=null;
  for(let attempt=1;attempt<=attempts;attempt++){
+  if(options?.valid&&!options.valid())throw new Error("stale status");
   if(!navigator.onLine)last=new Error("通信がオフラインです");
   else{
    try{return await invokeOnce(body)}catch(error){last=error}
   }
   if(!retry||attempt===attempts)break;
-  phase="retrying";renderNet();await sleep(500*Math.pow(2,attempt-1));
+  if(!options?.valid||options.valid()){phase="retrying";renderNet()}else throw new Error("stale status");await sleep(500*Math.pow(2,attempt-1));
  }
  throw last instanceof Error?last:new Error(String(last||"通信エラー"));
 }
@@ -98,19 +105,24 @@ function rememberSession(s,token=currentToken){
  currentToken=s?token:null;
  const key=cacheKey();
  if(key){
-  if(s)sessionStorage.setItem(key,JSON.stringify({session:s,token:token||null}));
-  else sessionStorage.removeItem(key);
+  try{
+   if(s)sessionStorage.setItem(key,JSON.stringify({session:s,token:token||null}));
+   else sessionStorage.removeItem(key);
+  }catch(_){}
  }
 }
 function readCachedExchange(){
- const key=cacheKey(),raw=key&&sessionStorage.getItem(key);
+ const key=cacheKey();
+ if(!key)return null;
+ let raw;
+ try{raw=sessionStorage.getItem(key)}catch(_){return null}
  if(!raw)return null;
  try{
   const parsed=JSON.parse(raw);
   if(parsed&&parsed.session&&parsed.session.id)return{session:parsed.session,token:parsed.token||null};
   if(parsed&&parsed.id)return{session:parsed,token:null};
- }catch{}
- if(key)sessionStorage.removeItem(key);
+ }catch(_){}
+ try{sessionStorage.removeItem(key)}catch(_){}
  return null;
 }
 function renderNet(){
@@ -119,9 +131,13 @@ function renderNet(){
  const label=phase==="saving"?"交換を保存中...":phase==="checking"?"保存結果を確認中...":phase==="retrying"?"通信を再試行中...":phase==="connecting"?"接続中...":"";
  if(ph)ph.innerHTML=label?'<div class="notice phase center">'+(phase==="retrying"?"🔄 ":"⏳ ")+label+'</div>':"";
 }
+function stopTracks(media){
+ if(media)for(const track of media.getTracks()){try{track.stop()}catch(_){}}
+}
 function stopCamera(){
- if(scanFrame)cancelAnimationFrame(scanFrame);scanFrame=null;
- if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
+ cameraGeneration++;scannerActive=false;
+ if(scanFrame!==null)cancelAnimationFrame(scanFrame);scanFrame=null;
+ const media=stream;stream=null;stopTracks(media);
 }
 function thumb(person){
  if(!person)return"";
@@ -139,26 +155,36 @@ function tokenFrom(raw){
 function clearTimers(){if(pollTimer)clearInterval(pollTimer);pollTimer=null;if(countTimer)clearInterval(countTimer);countTimer=null}
 function setSession(s){rememberSession(s);render();startPolling()}
 async function createQr(){
- if(busy||!online)return;busy=true;phase="connecting";message="";renderNet();render();stopCamera();
+ if(booting||busy||blocked()||!online)return;generation++;busy=true;phase="connecting";message="";renderNet();render();stopCamera();
  try{const d=await invoke({action:"create"});currentToken=d.token;setSession(d.session)}
  catch(err){message=err.message||String(err);render()}
  finally{busy=false;phase="idle";renderNet();render()}
 }
 async function claimToken(token){
- if(busy)return;busy=true;phase="connecting";message="";stopCamera();renderNet();render();
+ if(booting||busy||blocked())return;generation++;busy=true;phase="connecting";message="";stopCamera();renderNet();render();
  try{const d=await invoke({action:"claim",token},{retry:true});currentToken=null;history.replaceState({},"",location.pathname);setSession(d.session)}
  catch(err){message=err.message||String(err);render()}
  finally{busy=false;phase="idle";renderNet();render()}
 }
 async function refresh(showPhase){
- if(!currentSession||!online)return;
+ if(booting||busy||scannerActive||resumeUncertain||statusPending||!currentSession||!online)return;
+ const id=currentSession.id,epoch=generation;
+ const valid=()=>epoch===generation&&currentSession?.id===id&&!busy&&!booting&&online;
+ statusPending=true;
  if(showPhase){phase="checking";renderNet()}
- try{const d=await invoke({action:"status",sessionId:currentSession.id},{retry:true});rememberSession(d.session);if(showPhase)message=null;render()}
- catch(err){if(showPhase){message=err.message||String(err);render()}}
- finally{if(showPhase){phase="idle";renderNet()}}
+ try{
+  const d=await invoke({action:"status",sessionId:id},{retry:true,valid});
+  if(!valid()||!d.session||d.session.id!==id)return;
+  if(["completed","cancelled","expired"].includes(currentSession.status)&&d.session.status!==currentSession.status)return;
+  if(currentSession.status==="paired"&&d.session.status==="open")return;
+  rememberSession(d.session);
+  if(cancelUncertain){if(ended(d.session)||["paired","completed"].includes(d.session.status)){cancelUncertain=false;message=""}else message=uncertainMessage}
+  else if(showPhase)message=null;render();
+ }catch(err){if(valid()&&showPhase){message=err.message||String(err);render()}}
+ finally{statusPending=false;if(valid()){phase="idle";renderNet()}}
 }
 async function confirmExchange(){
- if(!currentSession||busy||!online)return;busy=true;phase="saving";message="";renderNet();render();
+ if(booting||!currentSession||busy||blocked()||!online)return;generation++;busy=true;phase="saving";message="";renderNet();render();
  try{const d=await invoke({action:"confirm",sessionId:currentSession.id},{retry:true});setSession(d.session)}
  catch(err){
   phase="checking";renderNet();
@@ -172,58 +198,87 @@ async function confirmExchange(){
  }
  finally{busy=false;phase="idle";renderNet();render()}
 }
+async function cancelKnown(){
+ const id=currentSession.id;
+ cancelUncertain=true;
+ try{
+  const d=await invoke({action:"cancel",sessionId:id},{retry:true});
+  if(!d?.session||d.session.id!==id)throw new Error("invalid cancellation response");
+  rememberSession(d.session,ended(d.session)?null:currentToken);
+  if(ended(d.session)||["paired","completed"].includes(d.session.status)){
+   cancelUncertain=false;message="";return ended(d.session);
+  }
+ }catch(_){}
+ message=uncertainMessage;return false;
+}
 async function cancelExchange(){
- if(!currentSession||busy)return;busy=true;phase="connecting";renderNet();render();
- try{const d=await invoke({action:"cancel",sessionId:currentSession.id},{retry:true});currentToken=null;setSession(d.session)}
- catch(err){message=err.message||String(err);render()}
- finally{busy=false;phase="idle";renderNet();render()}
+ if(booting||!currentSession||busy||!online||resumeUncertain)return;
+ generation++;busy=true;phase="connecting";renderNet();render();
+ try{await cancelKnown()}
+ finally{busy=false;phase="idle";renderNet();render();startPolling()}
 }
 async function switchToScanner(){
- if(busy||!online)return;
- busy=true;phase="connecting";message="";renderNet();render();stopCamera();
+ if(booting||busy||blocked()||!online)return;
+ generation++;busy=true;phase="connecting";message="";renderNet();render();stopCamera();
+ let allowed=false;
  try{
-  if(currentSession&&currentSession.status==="open"){
-   await invoke({action:"cancel",sessionId:currentSession.id},{retry:true});
-  }
-  rememberSession(null,null);clearTimers();
- }catch(err){
-  message=err.message||String(err);
-  busy=false;phase="idle";renderNet();render();
-  return;
- }
- busy=false;phase="idle";renderNet();render();
- await startScanner();
+  if(currentSession?.status==="open")allowed=await cancelKnown();
+  else allowed=!currentSession||ended(currentSession);
+  if(allowed){rememberSession(null,null);clearTimers()}
+ }finally{busy=false;phase="idle";renderNet();render();startPolling()}
+ if(allowed)await startScanner();
 }
 function startPolling(){
  clearTimers();
+ if(scannerActive)return;
  if(!currentSession)return;
- if(online&&["open","paired"].includes(currentSession.status))pollTimer=setInterval(()=>refresh(false),2000);
+ if(online&&!resumeUncertain&&["open","paired"].includes(currentSession.status))pollTimer=setInterval(()=>refresh(false),2000);
  countTimer=setInterval(render,250);
 }
-async function startScanner(){
- if(!online){message="QRの読み取りには通信接続が必要です。";render();return}
- message="";render();
- try{
-  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
-  renderScanner();
- }catch(err){message=err.message||String(err);render()}
+function scannerFailure(epoch,text){
+ if(epoch!==cameraGeneration)return;
+ stopCamera();message=text;render();startPolling();
 }
-function renderScanner(){
+async function startScanner(){
+ if(booting||busy||scannerActive||blocked())return;
+ if(!online){message="QRの読み取りには通信接続が必要です。";render();return}
+ scannerActive=true;const epoch=++cameraGeneration;
+ generation++;clearTimers();message="";
+ app.innerHTML='<div class="grid"><div class="notice phase center">カメラを起動中...</div><button id="cancelScan" class="btn mutedbtn">キャンセル</button></div>';
+ document.getElementById("cancelScan").onclick=()=>{stopCamera();render();startPolling()};
+ try{
+  if(typeof window.jsQR!=="function"){scannerFailure(epoch,"QR読み取り機能を利用できません。画面を再読み込みしてください。");return}
+  if(!navigator.mediaDevices||typeof navigator.mediaDevices.getUserMedia!=="function"){scannerFailure(epoch,"この端末ではカメラを利用できません。");return}
+  const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+  if(epoch!==cameraGeneration||!scannerActive){stopTracks(media);return}
+  stream=media;
+  await renderScanner(epoch);
+ }catch(err){
+  const denied=err&&["NotAllowedError","PermissionDeniedError","SecurityError"].includes(err.name);
+  scannerFailure(epoch,denied?"カメラの使用が許可されていません。端末の設定を確認してください。":"カメラを起動できませんでした。もう一度お試しください。");
+ }
+}
+async function renderScanner(epoch){
  clearTimers();
  app.innerHTML='<div class="grid"><video id="cam" muted playsinline></video><canvas id="cv" class="hidden"></canvas><div class="small center">相手のQRコードを枠内に入れてください</div><button id="cancelScan" class="btn mutedbtn">キャンセル</button></div>';
  const video=document.getElementById("cam"),canvas=document.getElementById("cv");
- video.srcObject=stream;video.play();
- document.getElementById("cancelScan").onclick=()=>{stopCamera();rememberSession(null,null);render()};
+ document.getElementById("cancelScan").onclick=()=>{stopCamera();render();startPolling()};
+ video.srcObject=stream;
+ try{await video.play()}catch(_){scannerFailure(epoch,"カメラ映像を再生できませんでした。もう一度お試しください。");return}
+ if(epoch!==cameraGeneration||!scannerActive)return;
  const loop=()=>{
-  if(!stream||!window.jsQR)return;
-  if(video.readyState>=2&&video.videoWidth>0){
-   const w=Math.min(720,video.videoWidth),scale=w/video.videoWidth,h=Math.max(1,Math.round(video.videoHeight*scale));
-   canvas.width=w;canvas.height=h;
-   const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.drawImage(video,0,0,w,h);
-   const image=ctx.getImageData(0,0,w,h),found=window.jsQR(image.data,w,h,{inversionAttempts:"dontInvert"});
-   if(found&&found.data){const t=tokenFrom(found.data);if(t){stopCamera();claimToken(t);return}}
-  }
-  scanFrame=requestAnimationFrame(loop);
+  if(epoch!==cameraGeneration||!scannerActive||!stream)return;
+  try{
+   if(typeof window.jsQR!=="function")throw new Error("jsQR unavailable");
+   if(video.readyState>=2&&video.videoWidth>0){
+    const w=Math.min(720,video.videoWidth),scale=w/video.videoWidth,h=Math.max(1,Math.round(video.videoHeight*scale));
+    canvas.width=w;canvas.height=h;
+    const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.drawImage(video,0,0,w,h);
+    const image=ctx.getImageData(0,0,w,h),found=window.jsQR(image.data,w,h,{inversionAttempts:"dontInvert"});
+    if(found&&found.data){const t=tokenFrom(found.data);if(t){stopCamera();claimToken(t);return}}
+   }
+   scanFrame=requestAnimationFrame(loop);
+  }catch(_){scannerFailure(epoch,"QRコードの読み取りに失敗しました。もう一度お試しください。")}
  };scanFrame=requestAnimationFrame(loop);
 }
 function qrHtml(){
@@ -261,20 +316,25 @@ function showHatch(){
 }
 
 function render(){
+ if(scannerActive)return;
  if(!currentUser){app.innerHTML='<div class="notice warn center">ログインを確認中...</div>';return}
  let html="";
  if(currentSession&&currentSession.event){
   html+='<div class="eventmode"><div class="k">🎪 EVENT MODE ON</div><div class="n">'+e(currentSession.event.name||"イベント")+'</div><div class="m">📍 '+e(currentSession.event.location||"場所未設定")+' ・ '+e(currentSession.event.timezone||"Asia/Tokyo")+'<br>この交換にはイベント名・場所・現地日付が自動で記録されます。</div></div>';
  }
- if(!currentSession){
-  html+='<div class="grid"><button id="showQr" class="btn primary" '+(busy||!online?"disabled":"")+'>QRを見せる</button><button id="scanQr" class="btn outline" '+(busy||!online?"disabled":"")+'>QRを読み取る</button></div>';
+ if(resumeUncertain){
+  html+='<div class="notice warn center">前回の交換状態を確認してください。</div>';
+ }else if(cancelUncertain&&currentSession?.status==="open"){
+  html+='<button id="cancelExchange" class="btn outline" style="width:100%;margin-top:12px" '+(busy||!online?"disabled":"")+'>前回の交換を取り消す</button>';
+ }else if(!currentSession){
+  html+='<div class="grid"><button id="showQr" class="btn primary" '+(booting||busy||!online?"disabled":"")+'>QRを見せる</button><button id="scanQr" class="btn outline" '+(booting||busy||!online?"disabled":"")+'>QRを読み取る</button></div>';
  }else if(currentSession.status==="open"&&currentSession.my_role==="issuer"){
   html+=qrHtml();
-  html+='<button id="switchToScan" class="btn outline" style="width:100%;margin-top:12px" '+(busy||!online?"disabled":"")+'>QRを読み取る</button>';
+  html+='<button id="switchToScan" class="btn outline" style="width:100%;margin-top:12px" '+(booting||busy||!online?"disabled":"")+'>QRを読み取る</button>';
  }else if(currentSession.status==="paired"&&currentSession.partner){
   const p=currentSession.partner;
   html+='<div class="person"><div class="avatar"><span>🍀</span>'+window.CACommunityIcon.img(client,p.community,'alt=""')+'</div><div class="name">'+e(p.trainer_name)+'</div><div class="community">'+e(p.community.name)+'</div><div class="pref">'+e(p.community.prefecture||"")+'</div></div>';
-  if(!currentSession.my_confirmed)html+='<div class="confirm center">交換しますか？</div><div class="twocol"><button id="cancelExchange" class="btn mutedbtn" '+(busy||!online?"disabled":"")+'>やめる</button><button id="confirmExchange" class="btn primary" '+(busy||!online?"disabled":"")+'>'+(phase==="saving"?"保存中...":"OK")+'</button></div>';
+  if(!currentSession.my_confirmed)html+='<div class="confirm center">交換しますか？</div><div class="twocol"><button id="cancelExchange" class="btn mutedbtn" '+(booting||busy||!online?"disabled":"")+'>やめる</button><button id="confirmExchange" class="btn primary" '+(booting||busy||!online?"disabled":"")+'>'+(phase==="saving"?"保存中...":"OK")+'</button></div>';
   else html+='<div class="wait">あなたはOK済みです。相手の確認を待っています 🍀</div>';
  }else if(currentSession.status==="completed"){
   html+='<div class="center" style="margin-top:24px"><div style="font-size:54px">🎉</div><h2 class="title">'+e(resultTitle())+'</h2><p class="desc">'+e(currentSession.partner?currentSession.partner.trainer_name:"相手")+'さんとの交換を保存しました。</p>'+(currentSession.event?'<p class="small" style="color:#9a3412;font-weight:900">🎪 '+e(currentSession.event.name||"イベント")+' ・ '+e(currentSession.event.location||"場所未設定")+'</p>':'')+'<a class="btn primary" style="display:block;margin-top:18px" href="./stamp-rally.html?v=20261015-offset012">メダル一覧へ戻る</a></div>';
@@ -283,7 +343,7 @@ function render(){
  }else if(currentSession.status==="expired"){
   html+='<div class="notice warn center">QRコードの有効期限が切れました。</div>'+(currentSession.my_role==="issuer"?'<button id="reissue" class="btn primary" style="width:100%;margin-top:12px">再発行</button><button id="switchToScan" class="btn outline" style="width:100%;margin-top:12px">QRを読み取る</button>':'<button id="reset" class="btn outline" style="width:100%;margin-top:12px">別のQRを読む</button>');
  }
- if(message)html+='<div class="notice error">'+e(message)+(currentSession&&online?'<button id="checkState" class="btn outline" style="width:100%;margin-top:8px">状態を再確認</button>':'')+'</div>';
+ if(message)html+='<div class="notice error">'+e(message)+((currentSession||resumeUncertain)&&online?'<button id="checkState" class="btn outline" style="width:100%;margin-top:8px">状態を再確認</button>':'')+'</div>';
  app.innerHTML=html;
  const show=document.getElementById("showQr");if(show)show.onclick=createQr;
  const scan=document.getElementById("scanQr");if(scan)scan.onclick=startScanner;
@@ -291,14 +351,44 @@ function render(){
  const sw=document.getElementById("switchToScan");if(sw)sw.onclick=switchToScanner;
  const co=document.getElementById("confirmExchange");if(co)co.onclick=confirmExchange;
  const ca=document.getElementById("cancelExchange");if(ca)ca.onclick=cancelExchange;
- const reset=document.getElementById("reset");if(reset)reset.onclick=()=>{rememberSession(null,null);message="";render()};
- const check=document.getElementById("checkState");if(check)check.onclick=()=>refresh(true);
+ const reset=document.getElementById("reset");if(reset)reset.onclick=()=>{if(booting||busy||blocked())return;generation++;rememberSession(null,null);message="";render()};
+ const check=document.getElementById("checkState");if(check)check.onclick=()=>resumeUncertain?resumeExchange():refresh(true);
  window.CACommunityIcon.bind(app);
  showHatch();
  if(currentToken&&currentSession&&currentSession.status==="open"&&document.getElementById("qr")){
   const q=document.getElementById("qr");q.innerHTML="";
   const url=ROOT+"stamp-exchange.html?t="+encodeURIComponent(currentToken);
   new QRCode(q,{text:url,width:240,height:240,correctLevel:QRCode.CorrectLevel.M});
+ }
+}
+async function resumeExchange(){
+ if(busy||!online)return;
+ generation++;busy=true;resumeUncertain=true;phase="checking";renderNet();render();
+ try{
+  const cached=currentSession;
+  const token=currentToken;
+  // A known session can be checked even when resume excludes terminal sessions.
+  let resumed=null;
+  if(cached?.id){
+   const known=await invoke({action:"status",sessionId:cached.id},{retry:true});
+   if(!known?.session||known.session.id!==cached.id)throw new Error("invalid status");
+   resumed=known.session;
+  }else{
+   const result=await invoke({action:"resume"},{retry:true});
+   if(result?.ok!==true||!("session" in result))throw new Error("invalid resume");
+   resumed=result.session;
+  }
+  if(resumed){
+   if(!resumed.id||!["open","paired","completed","cancelled","expired"].includes(resumed.status))throw new Error("invalid session");
+   const matching=!!(cached?.id===resumed.id&&token&&new Date(resumed.expires_at).getTime()>Date.now());
+   rememberSession(resumed,matching?token:null);
+   resumeUncertain=false;message="";
+   if(resumed.status==="open"&&!matching)await cancelKnown();
+  }else{rememberSession(null,null);resumeUncertain=false;message=""}
+ }catch(_){resumeUncertain=true;message=uncertainMessage}
+ finally{busy=false;booting=false;phase="idle";renderNet();render();startPolling()}
+ if(pendingToken&&!blocked()&&(!currentSession||ended(currentSession))){
+  const t=pendingToken;pendingToken=null;await claimToken(t);
  }
 }
 async function boot(){
@@ -308,67 +398,18 @@ async function boot(){
  const p=await client.from("profiles").select("role").eq("id",session.user.id).maybeSingle();
  const ok=["ca","admin"].includes(p.data?.role);
  if(!ok){app.innerHTML='<div class="notice error center">CA登録が完了するとメダル交換を利用できます。</div>';return}
-
  const cached=readCachedExchange();
- const t=new URLSearchParams(location.search).get("t");
- if(t){
-  rememberSession(null,null);
-  renderNet();render();
-  claimToken(t.trim());
-  return;
- }
-
- if(cached){
-  const s=cached.session;
-  const usableOpen=s.status==="open"&&s.my_role==="issuer"&&!!cached.token&&new Date(s.expires_at).getTime()>Date.now();
-  const usablePaired=s.status==="paired";
-  if(usableOpen||usablePaired){
-   rememberSession(s,cached.token);
-   startPolling();
-  }else rememberSession(null,null);
- }
- renderNet();render();
-
- if(online){
-  phase="checking";renderNet();
-  try{
-   const d=await invoke({action:"resume"},{retry:true});
-   const resumed=d.session||null;
-   if(!resumed){
-    rememberSession(null,null);
-    render();
-   }else if(resumed.status==="open"&&resumed.my_role==="issuer"){
-    const matching=!!(cached&&cached.session&&cached.session.id===resumed.id&&cached.token&&new Date(resumed.expires_at).getTime()>Date.now());
-    if(matching){
-     rememberSession(resumed,cached.token);
-     render();
-     startPolling();
-    }else{
-     try{await invoke({action:"cancel",sessionId:resumed.id},{retry:true,attempts:2})}catch{}
-     rememberSession(null,null);
-     render();
-    }
-   }else if(resumed.status==="paired"){
-    rememberSession(resumed,null);
-    render();
-    startPolling();
-   }else{
-    rememberSession(null,null);
-    render();
-   }
-  }catch{
-   const s=cached&&cached.session;
-   const usableOpen=!!(s&&s.status==="open"&&s.my_role==="issuer"&&cached.token&&new Date(s.expires_at).getTime()>Date.now());
-   const usablePaired=!!(s&&s.status==="paired");
-   if(!(usableOpen||usablePaired)){rememberSession(null,null);render()}
-  }
-  finally{phase="idle";renderNet()}
- }
+ if(cached)rememberSession(cached.session,cached.token);
+ pendingToken=new URLSearchParams(location.search).get("t")?.trim()||null;
+ resumeUncertain=true;message=uncertainMessage;renderNet();render();
+ if(online)await resumeExchange();
+ else{booting=false;render()}
 }
-window.addEventListener("online",()=>{online=true;message="";renderNet();if(currentSession)refresh(true);startPolling()});
-window.addEventListener("offline",()=>{online=false;renderNet();clearTimers()});
+window.addEventListener("online",()=>{online=true;message="";renderNet();if(!booting&&resumeUncertain)resumeExchange();else if(!booting&&currentSession)refresh(true);if(!booting)startPolling()});
+window.addEventListener("offline",()=>{online=false;generation++;if(scannerActive){stopCamera();message="通信が切断されました。再接続後に読み取りを再開してください。";render()}renderNet();clearTimers()});
 window.addEventListener("beforeunload",stopCamera);
-boot();
+window.addEventListener("pagehide",stopCamera);
+boot().finally(()=>{booting=false;renderNet();if(currentSession)startPolling()});
 })();
 </script>
 <script src="./clover-global-home.js?v=20261113-home1"></script>
