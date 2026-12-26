@@ -1,0 +1,64 @@
+name: PR362 approved Pages deployment and static readback
+on:
+  push:
+    branches: [qa/pr362-release-readback-20261226]
+    paths: ['.github/workflows/pr362-release-readback.yml']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Kaityo1221/ca-clover
+      EXPECTED: de0fe3d97d458fd70c3d5dcf7f827bb12cae0425
+    steps:
+      - name: Dispatch existing Pages workflow for exact approved branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual=$(gh api repos/$GH_REPO/git/ref/heads/pages --jq .object.sha)
+          test "$actual" = "$EXPECTED"
+          echo "APPROVED_PAGES_SHA=$actual"
+          gh api --method POST repos/$GH_REPO/actions/workflows/370080971/dispatches -f ref=pages
+          echo "PAGES_DISPATCH_ACCEPTED"
+      - name: Await Pages deploy and read published static bytes only
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            rows=$(gh api "repos/$GH_REPO/actions/workflows/370080971/runs?branch=pages&event=workflow_dispatch&head_sha=$EXPECTED&per_page=10")
+            id=$(jq -r '.workflow_runs[0].id // empty' <<< "$rows")
+            status=$(jq -r '.workflow_runs[0].status // empty' <<< "$rows")
+            conclusion=$(jq -r '.workflow_runs[0].conclusion // empty' <<< "$rows")
+            if [ "$status" = completed ]; then
+              echo "DEPLOY_RUN=$id CONCLUSION=$conclusion"
+              test "$conclusion" = success
+              break
+            fi
+            sleep 5
+          done
+          test "$status" = completed
+          test "$(gh api repos/$GH_REPO/git/ref/heads/pages --jq .object.sha)" = "$EXPECTED"
+          tmp=$(mktemp -d)
+          cd "$tmp"
+          check() {
+            local f="$1" sha="$2" actual code
+            code=$(curl -fsSL --retry 3 --retry-delay 2 -H 'Cache-Control: no-cache' -o "$f" -w '%{http_code}' "https://kaityo1221.github.io/ca-clover/$f?pr362=$EXPECTED")
+            actual=$(git hash-object "$f")
+            echo "PUBLIC_FILE=$f HTTP=$code EXPECTED=$sha ACTUAL=$actual"
+            test "$code" = 200 && test "$actual" = "$sha"
+          }
+          for attempt in $(seq 1 12); do
+            if check index.html 8d0148ab6a9d40186bcfb841fc6a26f39c577fe5 &&
+               check home-clover-core.js 1673a555b987da48f3c2d732bb56d18dc60f858f &&
+               check community-period-inline.js 87bfb4788405158351e9a611e6cef2056d29a4c5 &&
+               check home-clover.js e941bf81c34d8450542ad4e7e606ccf96455f29f; then
+              echo "PUBLIC_READBACK=4/4 PASS"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
