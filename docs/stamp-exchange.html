@@ -60,6 +60,7 @@ window.CAAuth72.install(client,{redirectTo:"https://kaityo1221.github.io/ca-clov
 const app=document.getElementById("app");
 let currentSession=null,currentToken=null,currentUser=null,pollTimer=null,countTimer=null,stream=null,scanFrame=null,busy=false,message="",online=navigator.onLine,phase="idle";
 let statusPending=false,generation=0,booting=true;
+let scannerActive=false,cameraGeneration=0;
 function e(v){return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c])}
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function invokeOnce(body){
@@ -126,9 +127,13 @@ function renderNet(){
  const label=phase==="saving"?"交換を保存中...":phase==="checking"?"保存結果を確認中...":phase==="retrying"?"通信を再試行中...":phase==="connecting"?"接続中...":"";
  if(ph)ph.innerHTML=label?'<div class="notice phase center">'+(phase==="retrying"?"🔄 ":"⏳ ")+label+'</div>':"";
 }
+function stopTracks(media){
+ if(media)for(const track of media.getTracks()){try{track.stop()}catch(_){}}
+}
 function stopCamera(){
- if(scanFrame)cancelAnimationFrame(scanFrame);scanFrame=null;
- if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
+ cameraGeneration++;scannerActive=false;
+ if(scanFrame!==null)cancelAnimationFrame(scanFrame);scanFrame=null;
+ const media=stream;stream=null;stopTracks(media);
 }
 function thumb(person){
  if(!person)return"";
@@ -158,7 +163,7 @@ async function claimToken(token){
  finally{busy=false;phase="idle";renderNet();render()}
 }
 async function refresh(showPhase){
- if(booting||busy||statusPending||!currentSession||!online)return;
+ if(booting||busy||scannerActive||statusPending||!currentSession||!online)return;
  const id=currentSession.id,epoch=generation;
  const valid=()=>epoch===generation&&currentSession?.id===id&&!busy&&!booting&&online;
  statusPending=true;
@@ -211,35 +216,55 @@ async function switchToScanner(){
 }
 function startPolling(){
  clearTimers();
+ if(scannerActive)return;
  if(!currentSession)return;
  if(online&&["open","paired"].includes(currentSession.status))pollTimer=setInterval(()=>refresh(false),2000);
  countTimer=setInterval(render,250);
 }
-async function startScanner(){
- if(booting||busy)return;
- if(!online){message="QRの読み取りには通信接続が必要です。";render();return}
- message="";render();
- try{
-  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
-  renderScanner();
- }catch(err){message=err.message||String(err);render()}
+function scannerFailure(epoch,text){
+ if(epoch!==cameraGeneration)return;
+ stopCamera();message=text;render();startPolling();
 }
-function renderScanner(){
+async function startScanner(){
+ if(booting||busy||scannerActive)return;
+ if(!online){message="QRの読み取りには通信接続が必要です。";render();return}
+ scannerActive=true;const epoch=++cameraGeneration;
+ generation++;clearTimers();message="";
+ app.innerHTML='<div class="grid"><div class="notice phase center">カメラを起動中...</div><button id="cancelScan" class="btn mutedbtn">キャンセル</button></div>';
+ document.getElementById("cancelScan").onclick=()=>{stopCamera();render();startPolling()};
+ try{
+  if(typeof window.jsQR!=="function"){scannerFailure(epoch,"QR読み取り機能を利用できません。画面を再読み込みしてください。");return}
+  if(!navigator.mediaDevices||typeof navigator.mediaDevices.getUserMedia!=="function"){scannerFailure(epoch,"この端末ではカメラを利用できません。");return}
+  const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+  if(epoch!==cameraGeneration||!scannerActive){stopTracks(media);return}
+  stream=media;
+  await renderScanner(epoch);
+ }catch(err){
+  const denied=err&&["NotAllowedError","PermissionDeniedError","SecurityError"].includes(err.name);
+  scannerFailure(epoch,denied?"カメラの使用が許可されていません。端末の設定を確認してください。":"カメラを起動できませんでした。もう一度お試しください。");
+ }
+}
+async function renderScanner(epoch){
  clearTimers();
  app.innerHTML='<div class="grid"><video id="cam" muted playsinline></video><canvas id="cv" class="hidden"></canvas><div class="small center">相手のQRコードを枠内に入れてください</div><button id="cancelScan" class="btn mutedbtn">キャンセル</button></div>';
  const video=document.getElementById("cam"),canvas=document.getElementById("cv");
- video.srcObject=stream;video.play();
- document.getElementById("cancelScan").onclick=()=>{stopCamera();rememberSession(null,null);render()};
+ document.getElementById("cancelScan").onclick=()=>{stopCamera();render();startPolling()};
+ video.srcObject=stream;
+ try{await video.play()}catch(_){scannerFailure(epoch,"カメラ映像を再生できませんでした。もう一度お試しください。");return}
+ if(epoch!==cameraGeneration||!scannerActive)return;
  const loop=()=>{
-  if(!stream||!window.jsQR)return;
-  if(video.readyState>=2&&video.videoWidth>0){
-   const w=Math.min(720,video.videoWidth),scale=w/video.videoWidth,h=Math.max(1,Math.round(video.videoHeight*scale));
-   canvas.width=w;canvas.height=h;
-   const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.drawImage(video,0,0,w,h);
-   const image=ctx.getImageData(0,0,w,h),found=window.jsQR(image.data,w,h,{inversionAttempts:"dontInvert"});
-   if(found&&found.data){const t=tokenFrom(found.data);if(t){stopCamera();claimToken(t);return}}
-  }
-  scanFrame=requestAnimationFrame(loop);
+  if(epoch!==cameraGeneration||!scannerActive||!stream)return;
+  try{
+   if(typeof window.jsQR!=="function")throw new Error("jsQR unavailable");
+   if(video.readyState>=2&&video.videoWidth>0){
+    const w=Math.min(720,video.videoWidth),scale=w/video.videoWidth,h=Math.max(1,Math.round(video.videoHeight*scale));
+    canvas.width=w;canvas.height=h;
+    const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.drawImage(video,0,0,w,h);
+    const image=ctx.getImageData(0,0,w,h),found=window.jsQR(image.data,w,h,{inversionAttempts:"dontInvert"});
+    if(found&&found.data){const t=tokenFrom(found.data);if(t){stopCamera();claimToken(t);return}}
+   }
+   scanFrame=requestAnimationFrame(loop);
+  }catch(_){scannerFailure(epoch,"QRコードの読み取りに失敗しました。もう一度お試しください。")}
  };scanFrame=requestAnimationFrame(loop);
 }
 function qrHtml(){
@@ -277,6 +302,7 @@ function showHatch(){
 }
 
 function render(){
+ if(scannerActive)return;
  if(!currentUser){app.innerHTML='<div class="notice warn center">ログインを確認中...</div>';return}
  let html="";
  if(currentSession&&currentSession.event){
@@ -384,8 +410,9 @@ async function boot(){
  booting=false;render();
 }
 window.addEventListener("online",()=>{online=true;message="";renderNet();if(!booting&&currentSession)refresh(true);if(!booting)startPolling()});
-window.addEventListener("offline",()=>{online=false;generation++;renderNet();clearTimers()});
+window.addEventListener("offline",()=>{online=false;generation++;if(scannerActive){stopCamera();message="通信が切断されました。再接続後に読み取りを再開してください。";render()}renderNet();clearTimers()});
 window.addEventListener("beforeunload",stopCamera);
+window.addEventListener("pagehide",stopCamera);
 boot().finally(()=>{booting=false;renderNet();if(currentSession)startPolling()});
 })();
 </script>
