@@ -381,6 +381,15 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     });
   }
 
+  const communityFetchTimes=new Map();
+  function retainedCommunityFetchTime(userId,id,communityTime,metricTime){
+    const key=JSON.stringify([userId,id]);
+    const times=[communityFetchTimes.get(key),communityTime,metricTime].filter(v=>typeof v==="string"&&v.trim()).map(v=>Date.parse(v)).filter(Number.isFinite);
+    if(!times.length)return null;
+    const latest=new Date(Math.max(...times)).toISOString();
+    communityFetchTimes.set(key,latest);
+    return latest;
+  }
   function latestCommunityFetchLabel(communityTime,metricTime){
     const times=[communityTime,metricTime].filter(v=>typeof v==="string"&&v.trim()).map(v=>Date.parse(v)).filter(Number.isFinite);
     if(!times.length)return "未取得";
@@ -485,7 +494,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     const trend=results[4].data||[];
     const memberSnapshots=results[5].data||[];
     const metricTime=results[6].error?null:results[6].data?.[0]?.observed_at;
-    const lastFetchLabel=latestCommunityFetchLabel(community.fetched_at,metricTime);
+    const lastFetchLabel=latestCommunityFetchLabel(retainedCommunityFetchTime(session.user.id,id,community.fetched_at,metricTime),null);
     const cardMeetups=upcoming.concat(meetups);
     let cas=[];
     if(links.length){
