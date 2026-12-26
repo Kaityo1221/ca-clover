@@ -57,12 +57,23 @@
   function fade(panel){
     if(!panel)return;
     panel.style.transition="opacity .12s ease";
-    panel.style.opacity=".55";
+    panel.style.opacity="0";
+    panel.setAttribute("aria-busy","true");
   }
 
-  function restore(panel){
-    if(panel)panel.style.opacity="1";
+  function stillCurrent(feature,token,id,panel,button){
+    return token===requestTokens[feature]&&communityId()===id&&currentFeature()===feature&&panel?.isConnected&&button.isConnected;
   }
+  function periodError(feature,panel,button){
+    const holder=document.createElement("div");
+    holder.innerHTML='<section class="card section" data-period-error="'+feature+'"><p class="notice err">データを取得できませんでした。</p><button class="btn section">再取得</button></section>';
+    holder.querySelector("button").onclick=()=>button.click();
+    panel.replaceWith(holder.firstElementChild);
+  }
+  function metricValue(value){
+    return value==null||value===""||!Number.isFinite(Number(value))?null:Number(value);
+  }
+  function metricText(value){return value==null?"未取得":value.toLocaleString("ja-JP")}
 
   function activityBucket(period){
     if(period===30)return "day";
@@ -87,6 +98,8 @@
   }
 
   function activityPanel(){
+    const failure=document.querySelector('[data-period-error="activity"]');
+    if(failure)return failure;
     const tagged=document.querySelector('[data-activity-chart="1"]');
     if(tagged)return tagged;
     return [...document.querySelectorAll("section.card.section")].find(function(section){
@@ -138,20 +151,21 @@
     fade(panel);
     try{
       const result=await sb.rpc("community_activity_trend",{p_community_id:id,p_bucket:bucket,p_days:period});
-      if(token!==requestTokens.activity)return;
-      if(result.error)throw result.error;
-      const current=activityPanel();
-      if(!current)return;
+      if(!stillCurrent("activity",token,id,panel,button))return;
+      if(result.error||!Array.isArray(result.data))throw result.error||new Error("Data unavailable");
+      const current=panel;
       const holder=document.createElement("div");
       holder.innerHTML=activityHtml(result.data||[],bucket,label);
       current.replaceWith(holder.firstElementChild);
     }catch(err){
       console.warn("Activity period update failed",err);
-      restore(activityPanel());
+      if(stillCurrent("activity",token,id,panel,button))periodError("activity",panel,button);
     }
   }
 
   function growthPanel(){
+    const failure=document.querySelector('[data-period-error="growth"]');
+    if(failure)return failure;
     const tagged=document.querySelector('[data-growth-panel="1"]');
     if(tagged)return tagged;
     return [...document.querySelectorAll("section.card.section")].find(function(section){
@@ -228,21 +242,22 @@
         snapshots,
         sb.from("communities").select("member_count").eq("id",id).maybeSingle()
       ]);
-      if(token!==requestTokens.growth)return;
-      if(results[0].error)throw results[0].error;
-      if(results[1].error)throw results[1].error;
-      const current=growthPanel();
-      if(!current)return;
+      if(!stillCurrent("growth",token,id,panel,button))return;
+      if(results[0].error||!Array.isArray(results[0].data))throw results[0].error||new Error("Data unavailable");
+      if(results[1].error||!results[1].data)throw results[1].error||new Error("Data unavailable");
+      const current=panel;
       const holder=document.createElement("div");
       holder.innerHTML=growthHtml(results[0].data||[],label,results[1].data&&results[1].data.member_count);
       current.replaceWith(holder.firstElementChild);
     }catch(err){
       console.warn("Growth period update failed",err);
-      restore(growthPanel());
+      if(stillCurrent("growth",token,id,panel,button))periodError("growth",panel,button);
     }
   }
 
   function insightsPanel(){
+    const failure=document.querySelector('[data-period-error="insights"]');
+    if(failure)return failure;
     const tagged=document.querySelector('[data-insights-panel="1"]');
     if(tagged)return tagged;
     const head=document.getElementById("communityFeaturePanel");
@@ -253,18 +268,19 @@
 
   function insightsHtml(summary,label){
     summary=summary||{};
-    const meetupCount=Number(summary.meetup_count||0);
-    const caMeetups=Number(summary.ca_meetup_count||0);
-    const totalRsvp=Number(summary.rsvp_count||0);
-    const totalCheckin=Number(summary.checkin_count||0);
-    const rate=totalRsvp>0?(totalCheckin/totalRsvp*100):null;
-    const rateText=rate==null?"算出不可":(Math.abs(rate-Math.round(rate))<0.05?String(Math.round(rate)):rate.toFixed(1))+"%";
+    const meetupCount=metricValue(summary.meetup_count);
+    const caMeetups=metricValue(summary.ca_meetup_count);
+    const totalRsvp=metricValue(summary.rsvp_count);
+    const totalCheckin=metricValue(summary.checkin_count);
+    const rateUnavailable=totalRsvp==null||totalCheckin==null;
+    const rate=!rateUnavailable&&totalRsvp>0?(totalCheckin/totalRsvp*100):null;
+    const rateText=rateUnavailable?"未取得":rate==null?"算出不可":(Math.abs(rate-Math.round(rate))<0.05?String(Math.round(rate)):rate.toFixed(1))+"%";
     return '<section class="grid g4 section" data-insights-panel="1">'+
-      '<div class="metric"><span class="tiny strong muted">🔥 Meetup / '+esc(label)+'</span><b>'+meetupCount.toLocaleString("ja-JP")+'</b></div>'+
-      '<div class="metric"><span class="tiny strong muted">🍀 CA Meetup / '+esc(label)+'</span><b>'+caMeetups.toLocaleString("ja-JP")+'</b></div>'+
-      '<div class="metric"><span class="tiny strong muted">✅ Check-in / '+esc(label)+'</span><b>'+totalCheckin.toLocaleString("ja-JP")+'</b></div>'+
+      '<div class="metric"><span class="tiny strong muted">🔥 Meetup / '+esc(label)+'</span><b>'+metricText(meetupCount)+'</b></div>'+
+      '<div class="metric"><span class="tiny strong muted">🍀 CA Meetup / '+esc(label)+'</span><b>'+metricText(caMeetups)+'</b></div>'+
+      '<div class="metric"><span class="tiny strong muted">✅ Check-in / '+esc(label)+'</span><b>'+metricText(totalCheckin)+'</b></div>'+
       '<div class="metric"><span class="tiny strong muted">📊 参加率 / '+esc(label)+'</span><b>'+esc(rateText)+'</b>'+
-        (rate==null?'<div class="tiny muted strong" style="margin-top:5px">RSVP 0のため</div>':'<div class="tiny muted strong" style="margin-top:5px">RSVP → Check-in</div>')+
+        (rateUnavailable?'<div class="tiny muted strong">通信状態を確認してください</div>':rate==null?'<div class="tiny muted strong" style="margin-top:5px">RSVP 0のため</div>':'<div class="tiny muted strong" style="margin-top:5px">RSVP → Check-in</div>')+
       '</div></section>';
   }
 
@@ -276,16 +292,16 @@
     fade(panel);
     try{
       const result=await sb.rpc("community_activity_summary",{p_community_id:id,p_days:period});
-      if(token!==requestTokens.insights)return;
-      if(result.error)throw result.error;
-      const current=insightsPanel();
-      if(!current)return;
+      if(!stillCurrent("insights",token,id,panel,button))return;
+      if(result.error||!Array.isArray(result.data))throw result.error||new Error("Data unavailable");
+      const current=panel;
       const holder=document.createElement("div");
-      holder.innerHTML=insightsHtml((result.data&&result.data[0])||{},label);
+      if(!result.data[0])throw new Error("Summary unavailable");
+      holder.innerHTML=insightsHtml(result.data[0],label);
       current.replaceWith(holder.firstElementChild);
     }catch(err){
       console.warn("Insights period update failed",err);
-      restore(insightsPanel());
+      if(stillCurrent("insights",token,id,panel,button))periodError("insights",panel,button);
     }
   }
 

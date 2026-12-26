@@ -119,11 +119,13 @@
         .eq("owner_user_id",uid),
       sb.from("communities").select("id,name,avatar_url").eq("id",communityId).maybeSingle()
     ]);
-    if(meetupResult.error)throw meetupResult.error;
+    for(const result of [meetupResult,firstExchangeResult,allCollectionsResult]){
+      if(result.error||!Array.isArray(result.data))throw result.error||new Error("Clover data unavailable");
+    }
 
     const meetups=meetupResult.data||[];
-    const firstExchanges=firstExchangeResult.error?[]:(firstExchangeResult.data||[]);
-    const allCollections=allCollectionsResult.error?[]:(allCollectionsResult.data||[]);
+    const firstExchanges=firstExchangeResult.data;
+    const allCollections=allCollectionsResult.data;
     const collectionMember=new Map(allCollections.map(x=>[x.id,x.stamp_ca_member_id]));
     const collectionIds=allCollections.map(x=>x.id).filter(Boolean);
     let reunions=[];
@@ -134,7 +136,8 @@
         .gte("met_at",monthStart.toISOString())
         .lt("met_at",monthEnd.toISOString())
         .order("met_at",{ascending:true});
-      if(!reunionResult.error)reunions=reunionResult.data||[];
+      if(reunionResult.error||!Array.isArray(reunionResult.data))throw reunionResult.error||new Error("Clover reunion data unavailable");
+      reunions=reunionResult.data;
     }
 
     const localDateKey=value=>{
@@ -371,7 +374,7 @@
     const buttons=[...communitySection.querySelectorAll("[data-community]")];
     if(!buttons.length)return;
     const existing=document.getElementById(ROOT_ID);
-    if(existing&&existing.dataset.ready==="1"){
+    if(existing&&["1","error"].includes(existing.dataset.ready)){
       const lab=findLab(); if(lab&&communitySection.nextElementSibling!==lab)communitySection.after(lab);
       return;
     }
@@ -390,14 +393,18 @@
       root.dataset.ready="0";
       root.innerHTML='<div class="home-clover-status">🍀 今月のCloverを育てています...</div>';
       const communityIds=buttons.map(b=>b.dataset.community).filter(Boolean);
-      const models=[];
+      const models=[], failed=[];
+      window.CAHomeCloverCurrent=null;
       for(const id of communityIds){
-        try{models.push(await loadModel(sb,session.user.id,id,communityIds.length))}catch(err){console.warn("Monthly Clover load failed",id,err)}
+        try{models.push(await loadModel(sb,session.user.id,id,communityIds.length))}catch(err){failed.push(id);console.warn("Monthly Clover load failed",id,err)}
       }
-      if(token!==renderToken)return;
-      if(!models.length){root.innerHTML='<div class="home-clover-status">今月のCloverを読み込めませんでした。</div>';return}
+      if(token!==renderToken||!root.isConnected||(location.hash||"#my")!=="#my")return;
       window.CAHomeCloverCurrent={uid:session.user.id,models};
-      root.innerHTML=models.map(monthHtml).join("");
+      const failedText=failed.length?'<div class="home-clover-status">'+failed.length+'件のCommunityの今月のCloverを読み込めませんでした。<button class="btn section" data-clover-retry>再取得</button></div>':'';
+      root.innerHTML=models.map(monthHtml).join("")+failedText;
+      const retry=root.querySelector("[data-clover-retry]");
+      if(retry)retry.onclick=()=>{root.remove();schedule()};
+      if(!models.length){root.dataset.ready="error";return}
       models.forEach((model,i)=>{
         const monthlyCards=root.querySelectorAll("[data-monthly-clover]");
         const card=monthlyCards[i];
