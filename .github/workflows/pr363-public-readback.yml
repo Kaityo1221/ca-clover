@@ -1,0 +1,30 @@
+name: PR363 public HTML readback only
+on:
+  push:
+    branches: [qa/pr363-public-readback-20261226]
+    paths: ['.github/workflows/pr363-public-readback.yml']
+permissions:
+  contents: read
+jobs:
+  readback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Fetch public bytes and verify Git blob SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=c266818320d5fdd2c6815c15cb5bf752c2e550c1
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          url='https://kaityo1221.github.io/ca-clover/stamp-exchange.html'
+          code=$(curl --fail --silent --show-error --max-time 30 -H 'Cache-Control: no-cache' -o "$tmp/stamp-exchange.html" -w '%{http_code}' "$url")
+          actual=$(git hash-object "$tmp/stamp-exchange.html")
+          echo "PUBLIC_URL=$url"
+          echo "HTTP=$code"
+          echo "BYTES=$(wc -c < "$tmp/stamp-exchange.html")"
+          echo "EXPECTED_BLOB=$expected"
+          echo "ACTUAL_BLOB=$actual"
+          test "$code" = 200
+          test "$actual" = "$expected"
+          echo 'PUBLIC_READBACK=PASS'
