@@ -61,6 +61,10 @@ const app=document.getElementById("app");
 let currentSession=null,currentToken=null,currentUser=null,pollTimer=null,countTimer=null,stream=null,scanFrame=null,busy=false,message="",online=navigator.onLine,phase="idle";
 let statusPending=false,generation=0,booting=true;
 let scannerActive=false,cameraGeneration=0;
+let cancelUncertain=false,resumeUncertain=false,pendingToken=null;
+const uncertainMessage="交換状態を確認できませんでした。前回の交換情報を保持しています。通信状態を確認してから、状態を再確認してください。";
+const blocked=()=>cancelUncertain||resumeUncertain;
+const ended=s=>s&&["cancelled","expired"].includes(s.status);
 function e(v){return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c])}
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function invokeOnce(body){
@@ -151,19 +155,19 @@ function tokenFrom(raw){
 function clearTimers(){if(pollTimer)clearInterval(pollTimer);pollTimer=null;if(countTimer)clearInterval(countTimer);countTimer=null}
 function setSession(s){rememberSession(s);render();startPolling()}
 async function createQr(){
- if(booting||busy||!online)return;generation++;busy=true;phase="connecting";message="";renderNet();render();stopCamera();
+ if(booting||busy||blocked()||!online)return;generation++;busy=true;phase="connecting";message="";renderNet();render();stopCamera();
  try{const d=await invoke({action:"create"});currentToken=d.token;setSession(d.session)}
  catch(err){message=err.message||String(err);render()}
  finally{busy=false;phase="idle";renderNet();render()}
 }
 async function claimToken(token){
- if(booting||busy)return;generation++;busy=true;phase="connecting";message="";stopCamera();renderNet();render();
+ if(booting||busy||blocked())return;generation++;busy=true;phase="connecting";message="";stopCamera();renderNet();render();
  try{const d=await invoke({action:"claim",token},{retry:true});currentToken=null;history.replaceState({},"",location.pathname);setSession(d.session)}
  catch(err){message=err.message||String(err);render()}
  finally{busy=false;phase="idle";renderNet();render()}
 }
 async function refresh(showPhase){
- if(booting||busy||scannerActive||statusPending||!currentSession||!online)return;
+ if(booting||busy||scannerActive||resumeUncertain||statusPending||!currentSession||!online)return;
  const id=currentSession.id,epoch=generation;
  const valid=()=>epoch===generation&&currentSession?.id===id&&!busy&&!booting&&online;
  statusPending=true;
@@ -173,12 +177,14 @@ async function refresh(showPhase){
   if(!valid()||!d.session||d.session.id!==id)return;
   if(["completed","cancelled","expired"].includes(currentSession.status)&&d.session.status!==currentSession.status)return;
   if(currentSession.status==="paired"&&d.session.status==="open")return;
-  rememberSession(d.session);if(showPhase)message=null;render();
+  rememberSession(d.session);
+  if(cancelUncertain){if(ended(d.session)||["paired","completed"].includes(d.session.status)){cancelUncertain=false;message=""}else message=uncertainMessage}
+  else if(showPhase)message=null;render();
  }catch(err){if(valid()&&showPhase){message=err.message||String(err);render()}}
  finally{statusPending=false;if(valid()){phase="idle";renderNet()}}
 }
 async function confirmExchange(){
- if(booting||!currentSession||busy||!online)return;generation++;busy=true;phase="saving";message="";renderNet();render();
+ if(booting||!currentSession||busy||blocked()||!online)return;generation++;busy=true;phase="saving";message="";renderNet();render();
  try{const d=await invoke({action:"confirm",sessionId:currentSession.id},{retry:true});setSession(d.session)}
  catch(err){
   phase="checking";renderNet();
@@ -192,33 +198,41 @@ async function confirmExchange(){
  }
  finally{busy=false;phase="idle";renderNet();render()}
 }
+async function cancelKnown(){
+ const id=currentSession.id;
+ cancelUncertain=true;
+ try{
+  const d=await invoke({action:"cancel",sessionId:id},{retry:true});
+  if(!d?.session||d.session.id!==id)throw new Error("invalid cancellation response");
+  rememberSession(d.session,ended(d.session)?null:currentToken);
+  if(ended(d.session)||["paired","completed"].includes(d.session.status)){
+   cancelUncertain=false;message="";return ended(d.session);
+  }
+ }catch(_){}
+ message=uncertainMessage;return false;
+}
 async function cancelExchange(){
- if(booting||!currentSession||busy)return;generation++;busy=true;phase="connecting";renderNet();render();
- try{const d=await invoke({action:"cancel",sessionId:currentSession.id},{retry:true});currentToken=null;setSession(d.session)}
- catch(err){message=err.message||String(err);render()}
- finally{busy=false;phase="idle";renderNet();render()}
+ if(booting||!currentSession||busy||!online||resumeUncertain)return;
+ generation++;busy=true;phase="connecting";renderNet();render();
+ try{await cancelKnown()}
+ finally{busy=false;phase="idle";renderNet();render();startPolling()}
 }
 async function switchToScanner(){
- if(booting||busy||!online)return;
+ if(booting||busy||blocked()||!online)return;
  generation++;busy=true;phase="connecting";message="";renderNet();render();stopCamera();
+ let allowed=false;
  try{
-  if(currentSession&&currentSession.status==="open"){
-   await invoke({action:"cancel",sessionId:currentSession.id},{retry:true});
-  }
-  rememberSession(null,null);clearTimers();
- }catch(err){
-  message=err.message||String(err);
-  busy=false;phase="idle";renderNet();render();
-  return;
- }
- busy=false;phase="idle";renderNet();render();
- await startScanner();
+  if(currentSession?.status==="open")allowed=await cancelKnown();
+  else allowed=!currentSession||ended(currentSession);
+  if(allowed){rememberSession(null,null);clearTimers()}
+ }finally{busy=false;phase="idle";renderNet();render();startPolling()}
+ if(allowed)await startScanner();
 }
 function startPolling(){
  clearTimers();
  if(scannerActive)return;
  if(!currentSession)return;
- if(online&&["open","paired"].includes(currentSession.status))pollTimer=setInterval(()=>refresh(false),2000);
+ if(online&&!resumeUncertain&&["open","paired"].includes(currentSession.status))pollTimer=setInterval(()=>refresh(false),2000);
  countTimer=setInterval(render,250);
 }
 function scannerFailure(epoch,text){
@@ -226,7 +240,7 @@ function scannerFailure(epoch,text){
  stopCamera();message=text;render();startPolling();
 }
 async function startScanner(){
- if(booting||busy||scannerActive)return;
+ if(booting||busy||scannerActive||blocked())return;
  if(!online){message="QRの読み取りには通信接続が必要です。";render();return}
  scannerActive=true;const epoch=++cameraGeneration;
  generation++;clearTimers();message="";
@@ -308,7 +322,11 @@ function render(){
  if(currentSession&&currentSession.event){
   html+='<div class="eventmode"><div class="k">🎪 EVENT MODE ON</div><div class="n">'+e(currentSession.event.name||"イベント")+'</div><div class="m">📍 '+e(currentSession.event.location||"場所未設定")+' ・ '+e(currentSession.event.timezone||"Asia/Tokyo")+'<br>この交換にはイベント名・場所・現地日付が自動で記録されます。</div></div>';
  }
- if(!currentSession){
+ if(resumeUncertain){
+  html+='<div class="notice warn center">前回の交換状態を確認してください。</div>';
+ }else if(cancelUncertain&&currentSession?.status==="open"){
+  html+='<button id="cancelExchange" class="btn outline" style="width:100%;margin-top:12px" '+(busy||!online?"disabled":"")+'>前回の交換を取り消す</button>';
+ }else if(!currentSession){
   html+='<div class="grid"><button id="showQr" class="btn primary" '+(booting||busy||!online?"disabled":"")+'>QRを見せる</button><button id="scanQr" class="btn outline" '+(booting||busy||!online?"disabled":"")+'>QRを読み取る</button></div>';
  }else if(currentSession.status==="open"&&currentSession.my_role==="issuer"){
   html+=qrHtml();
@@ -325,7 +343,7 @@ function render(){
  }else if(currentSession.status==="expired"){
   html+='<div class="notice warn center">QRコードの有効期限が切れました。</div>'+(currentSession.my_role==="issuer"?'<button id="reissue" class="btn primary" style="width:100%;margin-top:12px">再発行</button><button id="switchToScan" class="btn outline" style="width:100%;margin-top:12px">QRを読み取る</button>':'<button id="reset" class="btn outline" style="width:100%;margin-top:12px">別のQRを読む</button>');
  }
- if(message)html+='<div class="notice error">'+e(message)+(currentSession&&online?'<button id="checkState" class="btn outline" style="width:100%;margin-top:8px">状態を再確認</button>':'')+'</div>';
+ if(message)html+='<div class="notice error">'+e(message)+((currentSession||resumeUncertain)&&online?'<button id="checkState" class="btn outline" style="width:100%;margin-top:8px">状態を再確認</button>':'')+'</div>';
  app.innerHTML=html;
  const show=document.getElementById("showQr");if(show)show.onclick=createQr;
  const scan=document.getElementById("scanQr");if(scan)scan.onclick=startScanner;
@@ -333,14 +351,44 @@ function render(){
  const sw=document.getElementById("switchToScan");if(sw)sw.onclick=switchToScanner;
  const co=document.getElementById("confirmExchange");if(co)co.onclick=confirmExchange;
  const ca=document.getElementById("cancelExchange");if(ca)ca.onclick=cancelExchange;
- const reset=document.getElementById("reset");if(reset)reset.onclick=()=>{if(booting||busy)return;generation++;rememberSession(null,null);message="";render()};
- const check=document.getElementById("checkState");if(check)check.onclick=()=>refresh(true);
+ const reset=document.getElementById("reset");if(reset)reset.onclick=()=>{if(booting||busy||blocked())return;generation++;rememberSession(null,null);message="";render()};
+ const check=document.getElementById("checkState");if(check)check.onclick=()=>resumeUncertain?resumeExchange():refresh(true);
  window.CACommunityIcon.bind(app);
  showHatch();
  if(currentToken&&currentSession&&currentSession.status==="open"&&document.getElementById("qr")){
   const q=document.getElementById("qr");q.innerHTML="";
   const url=ROOT+"stamp-exchange.html?t="+encodeURIComponent(currentToken);
   new QRCode(q,{text:url,width:240,height:240,correctLevel:QRCode.CorrectLevel.M});
+ }
+}
+async function resumeExchange(){
+ if(busy||!online)return;
+ generation++;busy=true;resumeUncertain=true;phase="checking";renderNet();render();
+ try{
+  const cached=currentSession;
+  const token=currentToken;
+  // A known session can be checked even when resume excludes terminal sessions.
+  let resumed=null;
+  if(cached?.id){
+   const known=await invoke({action:"status",sessionId:cached.id},{retry:true});
+   if(!known?.session||known.session.id!==cached.id)throw new Error("invalid status");
+   resumed=known.session;
+  }else{
+   const result=await invoke({action:"resume"},{retry:true});
+   if(result?.ok!==true||!("session" in result))throw new Error("invalid resume");
+   resumed=result.session;
+  }
+  if(resumed){
+   if(!resumed.id||!["open","paired","completed","cancelled","expired"].includes(resumed.status))throw new Error("invalid session");
+   const matching=!!(cached?.id===resumed.id&&token&&new Date(resumed.expires_at).getTime()>Date.now());
+   rememberSession(resumed,matching?token:null);
+   resumeUncertain=false;message="";
+   if(resumed.status==="open"&&!matching)await cancelKnown();
+  }else{rememberSession(null,null);resumeUncertain=false;message=""}
+ }catch(_){resumeUncertain=true;message=uncertainMessage}
+ finally{busy=false;booting=false;phase="idle";renderNet();render();startPolling()}
+ if(pendingToken&&!blocked()&&(!currentSession||ended(currentSession))){
+  const t=pendingToken;pendingToken=null;await claimToken(t);
  }
 }
 async function boot(){
@@ -350,66 +398,14 @@ async function boot(){
  const p=await client.from("profiles").select("role").eq("id",session.user.id).maybeSingle();
  const ok=["ca","admin"].includes(p.data?.role);
  if(!ok){app.innerHTML='<div class="notice error center">CA登録が完了するとメダル交換を利用できます。</div>';return}
-
  const cached=readCachedExchange();
- const t=new URLSearchParams(location.search).get("t");
- if(t){
-  booting=false;
-  rememberSession(null,null);
-  renderNet();render();
-  claimToken(t.trim());
-  return;
- }
-
- if(cached){
-  const s=cached.session;
-  const usableOpen=s.status==="open"&&s.my_role==="issuer"&&!!cached.token&&new Date(s.expires_at).getTime()>Date.now();
-  const usablePaired=s.status==="paired";
-  if(usableOpen||usablePaired){
-   rememberSession(s,cached.token);
-   startPolling();
-  }else rememberSession(null,null);
- }
- renderNet();render();
-
- if(online){
-  phase="checking";renderNet();
-  try{
-   const d=await invoke({action:"resume"},{retry:true});
-   const resumed=d.session||null;
-   if(!resumed){
-    rememberSession(null,null);
-    render();
-   }else if(resumed.status==="open"&&resumed.my_role==="issuer"){
-    const matching=!!(cached&&cached.session&&cached.session.id===resumed.id&&cached.token&&new Date(resumed.expires_at).getTime()>Date.now());
-    if(matching){
-     rememberSession(resumed,cached.token);
-     render();
-     startPolling();
-    }else{
-     try{await invoke({action:"cancel",sessionId:resumed.id},{retry:true,attempts:2})}catch{}
-     rememberSession(null,null);
-     render();
-    }
-   }else if(resumed.status==="paired"){
-    rememberSession(resumed,null);
-    render();
-    startPolling();
-   }else{
-    rememberSession(null,null);
-    render();
-   }
-  }catch{
-   const s=cached&&cached.session;
-   const usableOpen=!!(s&&s.status==="open"&&s.my_role==="issuer"&&cached.token&&new Date(s.expires_at).getTime()>Date.now());
-   const usablePaired=!!(s&&s.status==="paired");
-   if(!(usableOpen||usablePaired)){rememberSession(null,null);render()}
-  }
-  finally{phase="idle";renderNet()}
- }
- booting=false;render();
+ if(cached)rememberSession(cached.session,cached.token);
+ pendingToken=new URLSearchParams(location.search).get("t")?.trim()||null;
+ resumeUncertain=true;message=uncertainMessage;renderNet();render();
+ if(online)await resumeExchange();
+ else{booting=false;render()}
 }
-window.addEventListener("online",()=>{online=true;message="";renderNet();if(!booting&&currentSession)refresh(true);if(!booting)startPolling()});
+window.addEventListener("online",()=>{online=true;message="";renderNet();if(!booting&&resumeUncertain)resumeExchange();else if(!booting&&currentSession)refresh(true);if(!booting)startPolling()});
 window.addEventListener("offline",()=>{online=false;generation++;if(scannerActive){stopCamera();message="通信が切断されました。再接続後に読み取りを再開してください。";render()}renderNet();clearTimers()});
 window.addEventListener("beforeunload",stopCamera);
 window.addEventListener("pagehide",stopCamera);
