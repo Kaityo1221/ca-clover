@@ -381,6 +381,26 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     });
   }
 
+  const communityFetchTimes=new Map();
+  function retainedCommunityFetchTime(userId,id,communityTime,metricTime){
+    const key=JSON.stringify([userId,id]);
+    const storageKey="ca-clover:last-fetch:"+key;
+    let stored=null;
+    try{stored=sessionStorage.getItem(storageKey)}catch{}
+    const times=[communityFetchTimes.get(key),stored,communityTime,metricTime].filter(v=>typeof v==="string"&&v.trim()).map(v=>Date.parse(v)).filter(Number.isFinite);
+    if(!times.length)return null;
+    const latest=new Date(Math.max(...times)).toISOString();
+    communityFetchTimes.set(key,latest);
+    try{sessionStorage.setItem(storageKey,latest)}catch{}
+    return latest;
+  }
+  function latestCommunityFetchLabel(communityTime,metricTime){
+    const times=[communityTime,metricTime].filter(v=>typeof v==="string"&&v.trim()).map(v=>Date.parse(v)).filter(Number.isFinite);
+    if(!times.length)return "未取得";
+    const parts=new Intl.DateTimeFormat("ja-JP",{timeZone:"Asia/Tokyo",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date(Math.max(...times)));
+    const p=Object.fromEntries(parts.map(v=>[v.type,v.value]));
+    return p.month+"/"+p.day+" "+p.hour+":"+p.minute+":"+p.second;
+  }
   async function renderCommunity(id){
     if(historySelectionLeave){historySelectionLeave();historySelectionLeave=null;}
     const historyVersion=++historyGeneration;
@@ -453,7 +473,8 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       client.from("community_ca_members").select("ca_member_id").eq("community_id",id),
       client.rpc("community_activity_summary",{p_community_id:id,p_days:period}),
       client.rpc("community_activity_trend",{p_community_id:id,p_bucket:trendBucket,p_days:period}),
-      memberSnapshotQuery
+      memberSnapshotQuery,
+      Promise.resolve(client.from("meetup_metric_snapshots").select("observed_at").eq("community_id",id).not("observed_at","is",null).order("observed_at",{ascending:false}).limit(1)).catch(function(error){return {data:null,error}})
     ]);
     const meetups=results[0].data||[];
     if(results[0].error){
@@ -476,6 +497,8 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     const summary=(results[3].data&&results[3].data[0])||{meetup_count:0,ca_meetup_count:0,rsvp_count:0,checkin_count:0,last_event_at:null};
     const trend=results[4].data||[];
     const memberSnapshots=results[5].data||[];
+    const metricTime=results[6].error?null:results[6].data?.[0]?.observed_at;
+    const lastFetchLabel=latestCommunityFetchLabel(retainedCommunityFetchTime(session.user.id,id,community.fetched_at,metricTime),null);
     const cardMeetups=upcoming.concat(meetups);
     let cas=[];
     if(links.length){
@@ -516,7 +539,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       '<section class="card hero section"><div class="community-hub-layout"><div><div class="community-hero-row">'+communityIconHtml(community,true)+'<div><span class="pill">'+e(community.prefecture||"—")+'</span><h1 style="margin-top:10px">'+e(community.name)+'</h1></div></div>'+
       '<div class="tags">'+
       cas.map(function(ca){const mine=(profile&&profile.niantic_id?String(profile.niantic_id):"").replace(/^@+/,"").toLowerCase()===String(ca.trainer_name||"").replace(/^@+/,"").toLowerCase();const cls=ca.ca_level==="1st"?"amber":ca.ca_level==="2nd"?"blue":"";return '<span class="pill '+cls+'">'+e(ca.ca_level||"CA")+': '+e(ca.trainer_name)+(mine?'（あなた）':'')+'</span>'}).join("")+
-      '</div><div class="tags"><span class="pill slate">Member: '+e(community.member_count==null?"未取得":Number(community.member_count).toLocaleString("ja-JP"))+'</span></div>'+(community.coverage!=="complete"?'<div class="notice section">⚠️ 一部の過去データが未取得のため、全期間集計は参考値です</div>':'')+(community.campfire_url?'<p><a href="'+e(community.campfire_url)+'" target="_blank" rel="noreferrer" style="color:#65a30d;font-weight:900">Campfireを開く ↗</a></p>':'')+'</div><div>'+featureButtons+'</div></div></section>';
+      '</div><div class="tags"><span class="pill slate">Member: '+e(community.member_count==null?"未取得":Number(community.member_count).toLocaleString("ja-JP"))+'</span></div><p class="muted small" style="overflow-wrap:anywhere;margin-top:8px" title="最後に取得できたデータの時刻。一部取得を含みます">最終データ取得：'+e(lastFetchLabel)+'</p>'+(community.coverage!=="complete"?'<div class="notice section">⚠️ 一部の過去データが未取得のため、全期間集計は参考値です</div>':'')+(community.campfire_url?'<p><a href="'+e(community.campfire_url)+'" target="_blank" rel="noreferrer" style="color:#65a30d;font-weight:900">Campfireを開く ↗</a></p>':'')+'</div><div>'+featureButtons+'</div></div></section>';
 
     if(communityFeatureView==="home"){
       html+='<section class="card section"><div class="row between wraprow"><div><h2>📅 今後のMeetup</h2><p class="muted small strong">'+(upcoming.length?'開催予定 '+upcoming.length+'件 · 横にスワイプ':'現在、開催予定のMeetupはありません')+'</p></div>'+(upcoming.length?'<span class="pill">⇆ SWIPE</span>':'')+'</div>';
