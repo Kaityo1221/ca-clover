@@ -56,6 +56,8 @@
   <link rel="stylesheet" href="./settings-accordion.css?v=20261113-profile-combined2">
   <link rel="stylesheet" href="./meetup-history-mobile.css?v=20261114-legibility2">
 <link rel="stylesheet" href="./clover-global-home.css?v=20261113-home1">
+  <link rel="stylesheet" href="./personal-best-ui.css">
+  <link rel="stylesheet" href="./year-book.css">
 </head>
 <body>
   <header class="top"><div class="topin">
@@ -110,6 +112,24 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
   let historySelectionLeave=null,historyGeneration=0;
   const historySelectionReady=import('./meetup-history-selection.mjs?v=20261114-batch-live1').catch(function(){return null});
   const app=document.getElementById("app");
+  // NEW RECORD / YEAR BOOK: production target and planned start date only.
+  const personalBestEnabled=()=>SUPABASE_URL==="https://wgiittrvgtiosogyhfcl.supabase.co"&&location.origin==="https://kaityo1221.github.io"&&Date.now()>=Date.parse("2027-01-01T00:00:00+09:00");
+  let personalBest=null;
+  let pbGeneration=0;
+  const pbReady=import('./personal-best-entry.mjs').catch(()=>null);
+  function clearPersonalBest(){pbGeneration++;personalBest?.clear();personalBest=null;}
+  async function openPersonalBest(feature,community,valid,action,meetupId,root=document.body){
+    if(!valid()||!["ca","admin"].includes(profile?.role)||!personalBestEnabled())return false;
+    const g=pbGeneration,uid=session?.user?.id,mod=await pbReady;
+    if(!mod||g!==pbGeneration||!valid()||!uid)return false;
+    personalBest?.clear();
+    personalBest=mod.createPersonalBestEntry({root,invoke:async body=>{
+      if(session?.user?.id!==uid)throw Error("Session changed");
+      const {data,error}=await client.functions.invoke("clover-personal-best",{body});
+      if(error)throw error;return data;
+    }});
+    return personalBest.open({feature,communityId:community.id,communityName:community.name,medalSources:feature==="yearbook"?mod.communityMedalSources(client,community):undefined,meetupId,isCurrent:()=>g===pbGeneration&&valid(),action});
+  }
   const nav=document.getElementById("nav");
 
   function e(v){
@@ -301,6 +321,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     if(r.error)setFlash(r.error.message,"err");
   }
   async function logout(){
+    clearPersonalBest();
     await client.auth.signOut(); session=null;profile=null;flash=null;location.hash="";render();
   }
   let refreshIntent=null;
@@ -314,6 +335,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       session=nextSession;
       if(event==="INITIAL_SESSION"&&previousUserId===nextUserId)return;
       if((event==="SIGNED_IN"||event==="TOKEN_REFRESHED")&&previousUserId&&previousUserId===nextUserId)return;
+      clearPersonalBest();
       renderToken++;
       historyGeneration++;
       profile=null;
@@ -343,7 +365,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     let communities=[];
     if(memberships.length){
       const ids=memberships.map(function(x){return x.community_id});
-      const cr=await client.from("communities").select("id,name,prefecture,member_count,avatar_url,coverage").in("id",ids).order("name");
+      const cr=await client.from("communities").select("id,name,prefecture,member_count,avatar_url,avatar_thumbnail_path,avatar_last_changed_at,coverage").in("id",ids).order("name");
       if(token!==renderToken||session?.user?.id!==uid||route()!==myRoute||!profile)return;
       communities=cr.data||[];
     }
@@ -387,6 +409,12 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
 
     if(token!=null&&token!==renderToken)return;
     app.innerHTML=html+'<div class="version">mirror '+VERSION+'</div>';
+    if(communities.length===1&&["ca","admin"].includes(profile?.role)&&personalBestEnabled()){
+      const c=communities[0],valid=()=>token===renderToken&&session?.user?.id===uid&&route()===myRoute;
+      const b=document.createElement("button");b.type="button";b.textContent="YEAR BOOK";b.className="btn line";
+      b.onclick=()=>void openPersonalBest("yearbook",c,valid,"view");app.append(b);
+      void openPersonalBest("yearbook",c,valid).then(shown=>{if(!shown&&valid())void openPersonalBest("record",c,valid);});
+    }
     const settingsButton=document.getElementById("mySettingsButton");if(settingsButton)settingsButton.onclick=function(){go("settings")};
     const toAccount=document.getElementById("toAccount");if(toAccount)toAccount.onclick=function(){go("account")};
     const submit=document.getElementById("submitClaim");
@@ -425,6 +453,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     return '<section class="card section" data-period-error="'+feature+'"><p class="notice err">データを取得できませんでした。</p><button class="btn section" data-community-retry>再取得</button></section>';
   }
   async function renderCommunity(id){
+    clearPersonalBest();
     if(historySelectionLeave){historySelectionLeave();historySelectionLeave=null;}
     const historyVersion=++historyGeneration;
     const renderVersion=renderToken, uid=session?.user?.id, currentRoute=route();
@@ -554,6 +583,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       document.getElementById("retryHistory").onclick=function(){void renderCommunity(id)};
       return;
     }
+    void openPersonalBest("record",community,isCurrent);
     const historyCategoryEntries=meetups.map(function(m,index){return {m,index}});
     const categoryFiltered=historyCategoryEntries.filter(function(entry){
       return meetupHistoryCategory==="all"||historyCategoryModule.classifyMeetup(entry.m)===meetupHistoryCategory;
@@ -668,7 +698,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     app.querySelectorAll("[data-meetup-index]").forEach(function(b){
       b.onclick=function(){
         const index=Number(b.dataset.meetupIndex);
-        if(Number.isInteger(index)&&cardMeetups[index])openMeetupOverview(cardMeetups[index]);
+        if(Number.isInteger(index)&&cardMeetups[index])openMeetupOverview(cardMeetups[index],community,isCurrent);
       };
     });
     // PARTICIPANT_CSV_MOUNT_BEGIN
@@ -705,7 +735,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     return lines.join("\n");
   }
 
-  async function openMeetupOverview(m){
+  async function openMeetupOverview(m,community,isCurrent){
     const old=document.getElementById("meetupModal");
     if(old)old.remove();
 
@@ -748,6 +778,18 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       description+
       '<div class="grid g2 section"><button id="copyMeetup" class="btn" type="button">📋 概要をコピー</button>'+(detail.event_url?'<a class="extbtn" target="_blank" rel="noreferrer" href="'+e(detail.event_url)+'">Campfireで開く ↗</a>':'<button class="btn line" type="button" disabled>Campfire URLなし</button>')+'</div></section>';
     document.body.appendChild(back);
+    if(community&&isCurrent?.()&&m.is_ca_meetup===true&&Date.parse(m.ends_at)<Date.now()&&["ca","admin"].includes(profile?.role)&&personalBestEnabled()){
+      const target=back.querySelector(".modal"),button=document.createElement("button");
+      button.type="button";button.className="btn line";button.textContent="最高記録を確認";
+      const recordRoot=document.createElement("div");target.append(button,recordRoot);
+      button.onclick=async function(){
+        if(button.disabled)return;button.disabled=true;recordRoot.replaceChildren();
+        const valid=()=>back.isConnected&&isCurrent();
+        const shown=await openPersonalBest("record",community,valid,"view",m.id,recordRoot);
+        if(valid()&&!shown){recordRoot.textContent="表示できる記録がありません。";}
+        if(valid())button.disabled=false;
+      };
+    }
     void rosterReady.then(function(module){
       if(module&&back.isConnected&&session&&profile){
         return module.mountRosterButton({root:back,meetup:m,client:client,publicKey:SUPABASE_KEY,
@@ -855,6 +897,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     await renderAdmin();
   }
   async function render(){
+    clearPersonalBest();
     if(historySelectionLeave){historySelectionLeave();historySelectionLeave=null;}
     historyGeneration++;
     if(zoroarkLeave){zoroarkLeave();zoroarkLeave=null;}
