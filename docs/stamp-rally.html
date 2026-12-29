@@ -61,6 +61,16 @@ button{font:inherit}button{cursor:pointer}a{text-decoration:none;color:inherit}
 .ca-medal-photo{width:100%;height:100%;object-fit:cover;display:block}
 .ca-medal-photo[hidden],.ca-medal-photo-fallback[hidden]{display:none!important}
 .ca-medal-photo-fallback{font-size:29px}
+/* CA Medal Rally profile photo preview: existing signed image, no new lookup. */
+.ca-medal-speaker-avatar{padding:0;appearance:none;cursor:zoom-in}
+.ca-medal-speaker-avatar:disabled{opacity:1;cursor:default}
+.ca-medal-speaker-avatar:focus-visible,.ca-medal-photo-zoom-close:focus-visible{outline:3px solid #84cc16;outline-offset:3px}
+.ca-medal-photo-zoom{position:fixed;inset:0;margin:0;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;border:0;padding:16px;background:transparent;color:#443c35;overflow:auto;overscroll-behavior:contain}
+.ca-medal-photo-zoom[open]{display:flex;align-items:center;justify-content:center}
+.ca-medal-photo-zoom::backdrop{background:rgba(15,23,42,.66)}
+.ca-medal-photo-zoom-panel{box-sizing:border-box;display:grid;justify-items:center;gap:6px;padding:10px 14px 16px;border-radius:18px;background:#fffaf4;box-shadow:0 18px 56px rgba(15,23,42,.28)}
+.ca-medal-photo-zoom-close{justify-self:end;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#fff;color:#75695f;font-size:24px;line-height:1;font-weight:900;cursor:pointer}
+.ca-medal-photo-zoom-image{display:block;width:min(240px,calc(100vw - 64px));height:min(240px,calc(100vh - 100px));height:min(240px,calc(100dvh - 100px));max-width:240px;max-height:240px;object-fit:contain;border-radius:8px}
 .ca-medal-speaker-content{min-width:0;flex:1;padding-top:3px}
 .ca-medal-photo-label{font-size:12px;font-weight:850;color:#587347;text-align:left}
 .ca-medal-photo-label[hidden]{display:none!important}
@@ -199,7 +209,7 @@ body.medal-filter-open{overflow:hidden}
     <button id="stampClose" class="stampclose" type="button" aria-label="閉じる">×</button>
     <div id="stampMessagePop" class="stampmessagepop" aria-live="polite"></div>
     <div id="caMedalPhotoRow" class="ca-medal-photo-row" hidden>
-      <div class="ca-medal-speaker-avatar"><img id="caMedalPhoto" class="ca-medal-photo" alt="CAプロフィール写真" referrerpolicy="no-referrer" hidden><span id="caMedalPhotoFallback" class="ca-medal-photo-fallback" aria-hidden="true">🍀</span></div>
+      <button id="caMedalPhotoZoomTrigger" class="ca-medal-speaker-avatar" type="button" aria-label="CAプロフィール写真を拡大" aria-haspopup="dialog" aria-controls="caMedalPhotoZoom" disabled><img id="caMedalPhoto" class="ca-medal-photo" alt="CAプロフィール写真" referrerpolicy="no-referrer" hidden><span id="caMedalPhotoFallback" class="ca-medal-photo-fallback" aria-hidden="true">🍀</span></button>
       <div class="ca-medal-speaker-content">
         <span id="caMedalPhotoLabel" class="ca-medal-photo-label">CAプロフィール</span>
         <div id="caMedalExchangeMessage" class="ca-medal-exchange-message" hidden><div class="ca-medal-exchange-title">💬 交換時の一言</div><p id="caMedalExchangeText"></p></div>
@@ -214,6 +224,12 @@ body.medal-filter-open{overflow:hidden}
     <div id="stampDesignControls"></div>
   </section>
 </div>
+<dialog id="caMedalPhotoZoom" class="ca-medal-photo-zoom" aria-label="CAプロフィール写真の拡大">
+  <div class="ca-medal-photo-zoom-panel">
+    <button id="caMedalPhotoZoomClose" class="ca-medal-photo-zoom-close" type="button" aria-label="写真の拡大を閉じる">×</button>
+    <img id="caMedalPhotoZoomImage" class="ca-medal-photo-zoom-image" alt="CAプロフィール写真" referrerpolicy="no-referrer">
+  </div>
+</dialog>
 <div id="suzukiScrubLayer" hidden aria-hidden="true">
  <svg id="suzukiScrubBroom" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
   <path d="M47 49 69 8" stroke="#56371c" stroke-width="9" stroke-linecap="round"/>
@@ -275,6 +291,10 @@ const stamp3d=document.getElementById("stamp3d");
 const caMedalPhotoRow=document.getElementById("caMedalPhotoRow");
 const caMedalPhoto=document.getElementById("caMedalPhoto");
 const caMedalPhotoFallback=document.getElementById("caMedalPhotoFallback");
+const caMedalPhotoZoomTrigger=document.getElementById("caMedalPhotoZoomTrigger");
+const caMedalPhotoZoom=document.getElementById("caMedalPhotoZoom");
+const caMedalPhotoZoomClose=document.getElementById("caMedalPhotoZoomClose");
+const caMedalPhotoZoomImage=document.getElementById("caMedalPhotoZoomImage");
 const caMedalPhotoLabel=document.getElementById("caMedalPhotoLabel");
 const caMedalExchangeMessage=document.getElementById("caMedalExchangeMessage");
 const caMedalExchangeText=document.getElementById("caMedalExchangeText");
@@ -310,8 +330,32 @@ let stamp3dCleanup=null;
 let stamp3dToken=0;
 let caPhotoRequestToken=0;
 let caExchangeRequestToken=0;
+// Profile-photo preview stays independent of the medal dialog and photo request token.
+function closeMedalPhotoZoom(restoreFocus=true){
+ const wasOpen=caMedalPhotoZoom.open;
+ if(wasOpen)caMedalPhotoZoom.close();
+ caMedalPhotoZoomImage.removeAttribute("src");
+ if(wasOpen&&restoreFocus&&!caMedalPhotoZoomTrigger.disabled&&stampModalBack.classList.contains("show")){
+  caMedalPhotoZoomTrigger.focus({preventScroll:true});
+ }
+}
+function openMedalPhotoZoom(){
+ if(caMedalPhotoZoom.open||caMedalPhotoZoomTrigger.disabled||caMedalPhoto.hidden||!caMedalPhoto.complete||!caMedalPhoto.naturalWidth||!stampModalBack.classList.contains("show"))return;
+ const source=caMedalPhoto.currentSrc||caMedalPhoto.getAttribute("src");
+ if(!source||typeof caMedalPhotoZoom.showModal!=="function")return;
+ caMedalPhotoZoomImage.src=source;
+ caMedalPhotoZoom.showModal();
+ caMedalPhotoZoomClose.focus({preventScroll:true});
+}
+caMedalPhotoZoomTrigger.addEventListener("click",openMedalPhotoZoom);
+caMedalPhotoZoomClose.addEventListener("click",()=>closeMedalPhotoZoom());
+caMedalPhotoZoom.addEventListener("click",e=>{if(e.target===caMedalPhotoZoom)closeMedalPhotoZoom();});
+caMedalPhotoZoom.addEventListener("cancel",e=>{e.preventDefault();closeMedalPhotoZoom();});
+caMedalPhotoZoomImage.addEventListener("error",()=>closeMedalPhotoZoom());
+window.addEventListener("pagehide",()=>closeMedalPhotoZoom(false));
 function refreshMedalSpeakerVisibility(){
  const photoReady=!caMedalPhoto.hidden;
+ caMedalPhotoZoomTrigger.disabled=!photoReady;
  const greetingReady=!caMedalExchangeMessage.hidden;
  caMedalPhotoRow.hidden=!photoReady&&!greetingReady;
  caMedalPhotoFallback.hidden=photoReady||!greetingReady;
@@ -319,6 +363,7 @@ function refreshMedalSpeakerVisibility(){
  caMedalPhotoLabel.textContent=photoReady?"CAプロフィール":"CAからの一言";
 }
 function clearMedalProfilePhoto(){
+ closeMedalPhotoZoom(false);
  caPhotoRequestToken++;
  caMedalPhoto.onload=null;
  caMedalPhoto.onerror=null;
@@ -327,6 +372,7 @@ function clearMedalProfilePhoto(){
  refreshMedalSpeakerVisibility();
 }
 async function updateMedalProfilePhoto(ca){
+ closeMedalPhotoZoom(false);
  const token=++caPhotoRequestToken;
  caMedalPhoto.onload=null;
  caMedalPhoto.onerror=null;
