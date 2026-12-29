@@ -1,0 +1,48 @@
+name: PR364 public eight-file readback only
+on:
+  push:
+    branches: ['qa/pr364-public-readback-20261229']
+    paths: ['.github/workflows/pr364-public-readback.yml']
+permissions:
+  contents: read
+jobs:
+  readback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Curl public bytes and compare canonical SHA-256 and Git blob
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          echo 'CANONICAL_ZIP_SHA256=b25a5e6c954757aaa48a7ed63e2ea380195ed81e9911e808c2442552c3da0263'
+          echo 'PRODUCTION_COMMIT=1043b54ea51834f421dcfd7f35206d8d6b3b429d'
+          pass=0
+          while read -r file expected expected_blob expected_size; do
+            url="https://kaityo1221.github.io/ca-clover/$file"
+            if code=$(curl --fail --silent --show-error --max-time 10 -H 'Cache-Control: no-cache' -o "$tmp/$file" -w '%{http_code}' "$url"); then
+              actual=$(sha256sum "$tmp/$file" | cut -d' ' -f1)
+              blob=$(git hash-object "$tmp/$file")
+              size=$(wc -c < "$tmp/$file")
+              status=FAIL
+              if [[ "$code" == 200 && "$actual" == "$expected" && "$blob" == "$expected_blob" && "$size" == "$expected_size" ]]; then
+                status=PASS
+                pass=$((pass+1))
+              fi
+              echo "FILE=$file HTTP=$code BYTES=$size EXPECTED_SHA256=$expected ACTUAL_SHA256=$actual EXPECTED_BLOB=$expected_blob ACTUAL_BLOB=$blob RESULT=$status"
+            else
+              echo "FILE=$file HTTP=$code RESULT=FETCH_ERROR"
+            fi
+          done <<'EOF'
+          index.html e45e8dddf50042398f6f14db6cf17991e87da0ca5cef9ab53c04a3fd60843bbc abb2c30628fb0da8894b24fb413468c99c3526ca 86234
+          personal-best-core.mjs a5c225ea667243f22c8f9153f89b8c37c58d1e9815732127825c49edf9f01d84 cccc07ec948fb27afdaabba7d27feed9d47f83c5 3564
+          personal-best-entry.mjs 3d21a04d556663b24449a6e854f49c601005c3d58c49ddd92f9f368abb0417c5 ea07d52e6da79d2b06156ab3b63e7bb820f515ab 1054
+          personal-best-ui.css 7cb0fc403711df5b6449b6ac6756b137975d7f3259db5bac32d75a67c8925b6d 753be59701765fefff0b941b7ace4b095e03c295 1256
+          personal-best-ui.mjs 870b47dbc10b7486005fc5502acc561d00f9426820a7ce8dc2d8e72ab11aa962 47e722a3d0f6a330249ba9f4b40f162218655fdf 2853
+          year-book-medal.mjs a80cf5e30e59556f04c00a1ad7b3d2cb5bd6a0fb02ed76fdff0cfacb9c34dfe5 18e328573c94f916cb9ec4d45960b237d00416a7 2957
+          year-book.css 5635e68268f6bdd8c7cde6187b52cb14436450c92603c790c22f9b7c00c2eebd fd7ef96238726cf7744d94e1f2674b5e0c3f756d 5685
+          year-book.mjs b4d1c99f7a79d3b7f8b27e1d79594f2a3da87886ffab083eafd1f8a1c036fee0 199c7b7642f072c781be14d92dbaaa23411e1776 12926
+          EOF
+          echo "PUBLIC_READBACK=$pass/8"
+          test "$pass" -eq 8
