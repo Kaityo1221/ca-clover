@@ -29,7 +29,7 @@ check('mini-games avoids history.back() entirely',!minigames.includes('history.b
 check('mini-games hub returns to fixed My Community URL',minigames.includes('function returnToMyCommunity()')&&minigames.includes('url.searchParams.delete("caMini")')&&minigames.includes('url.hash="my"'));
 check('list Back always returns to hub',minigames.includes('setMiniHistory("hub",true);renderHub()'));
 check('shared Clover click closes mini-games overlay',minigames.includes('[data-ca-home-link], #nav [data-go="my"]'));
-check('cache-busted mini-games script on Safari',get('docs/home-clover.js').includes('community-minigames-placeholder.js?v=20261114-nav1')&&index.includes('home-clover.js?v=20261114-minigames-nav1'));
+check('cache-busted mini-games script on Safari',get('docs/home-clover.js').includes('community-minigames-placeholder.js?v=20261114-nav1')&&index.includes('home-clover.js?v=20261226-reliability1'));
 
 check('My Community mini-game entry is native and role-gated',
   index.includes('const miniGamesEntry=(profile.role==="admin"||profile.role==="ca")')
