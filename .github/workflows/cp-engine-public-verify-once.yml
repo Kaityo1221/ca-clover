@@ -1,0 +1,30 @@
+name: CP Engine public verify only
+on:
+  push:
+    branches: [qa/cp-engine-public-verify-20261231]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a8d5a8746d05b49f9f1e2826aced756e720c26ea
+      - name: Compare public bytes
+        shell: bash
+        run: |
+          set -eu
+          failed=0
+          for f in index.html meetup-watch-ui.js meetup-metrics.mjs meetup-history-loader.mjs meetup-roster-ui.mjs monthly-clover.js; do
+            expected=$(sha256sum "docs/$f" | cut -d' ' -f1)
+            if curl --fail --silent --show-error --location --max-time 12 -H 'Cache-Control: no-cache' "https://kaityo1221.github.io/ca-clover/$f?verify=$GITHUB_RUN_ID" -o /tmp/public-file; then
+              actual=$(sha256sum /tmp/public-file | cut -d' ' -f1)
+              if [ "$expected" = "$actual" ]; then status=PASS; else status=FAIL; failed=1; fi
+              echo "$f $status expected=$expected actual=$actual"
+            else
+              echo "$f HOLD download failed"; failed=1
+            fi
+          done
+          exit "$failed"
