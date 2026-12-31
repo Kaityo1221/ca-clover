@@ -11,7 +11,7 @@
   <script>window.CA_PROFILE_PHOTO_UPLOAD_ENABLED = true;</script>
   <script src="./home-clover.js?v=20261226-reliability1" defer></script>
   <script src="./community-title-fit.js?v=20261010-bracket2" defer></script>
-<script src="./clover-garden.js?v=20260926-garden-natural1" defer></script>
+<script src="./clover-garden.js?v=20261231-year-book-view1" defer></script>
   <!-- Reaction v2 Phase 1: reuse analytics, replace old visible panels with Community DNA -->
   <script src="./reach-reaction-r1.js?v=20261010-release1" defer></script>
   <script src="./reach-reaction-window12.js?v=20261010-release1" defer></script>
@@ -429,6 +429,13 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
 
     if(token!=null&&token!==renderToken)return;
     app.innerHTML=html+'<div class="version">mirror '+VERSION+'</div>';
+    app.onclick=event=>{
+      const book=event.target.closest?.("[data-year-book-community]");
+      if(!book||!app.contains(book))return;
+      const c=communities.find(x=>String(x.id)===book.dataset.yearBookCommunity);
+      const valid=()=>token===renderToken&&session?.user?.id===uid&&route()===myRoute;
+      if(c&&valid())void openPersonalBest("yearbook",c,valid,"view");
+    };
     if(communities.length===1&&["ca","admin"].includes(profile?.role)&&personalBestEnabled()){
       const c=communities[0],valid=()=>token===renderToken&&session?.user?.id===uid&&route()===myRoute;
       const b=document.createElement("button");b.type="button";b.textContent="YEAR BOOK";b.className="btn line";
