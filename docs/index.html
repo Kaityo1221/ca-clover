@@ -118,7 +118,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
   let pbGeneration=0;
   const pbReady=import('./personal-best-entry.mjs').catch(()=>null);
   function clearPersonalBest(){pbGeneration++;personalBest?.clear();personalBest=null;}
-  async function openPersonalBest(feature,community,valid,action,meetupId,root=document.body){
+  async function openPersonalBest(feature,community,valid,action,meetupId,root=document.body,recordRows=[]){
     if(!valid()||!["ca","admin"].includes(profile?.role)||!personalBestEnabled())return false;
     const g=pbGeneration,uid=session?.user?.id,mod=await pbReady;
     if(!mod||g!==pbGeneration||!valid()||!uid)return false;
@@ -128,7 +128,27 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       const {data,error}=await client.functions.invoke("clover-personal-best",{body});
       if(error)throw error;return data;
     }});
-    return personalBest.open({feature,communityId:community.id,communityName:community.name,medalSources:feature==="yearbook"?mod.communityMedalSources(client,community):undefined,meetupId,isCurrent:()=>g===pbGeneration&&valid(),action});
+    // Record-only metadata: no changes to record calculation, claim or YEAR BOOK.
+    const loadRecordContext=feature==="record"?async key=>{
+      const current=()=>g===pbGeneration&&valid()&&session?.user?.id===uid;
+      if(!current()||typeof key!=="string"||!key||meetupId&&key!==meetupId)return null;
+      let m=recordRows.find(row=>row?.id===key&&row.is_ca_meetup===true&&(!row.community_id||row.community_id===community.id));
+      if(m){m={...m,community_id:community.id};}
+      else{
+        const res=await client.from("meetups").select("id,community_id,starts_at,title,campfire_live_event_name,is_passcode_reward_eligible,is_ca_meetup").eq("id",key).eq("community_id",community.id).eq("is_ca_meetup",true).maybeSingle();
+        if(!current()||res.error||res.data?.id!==key||res.data?.community_id!==community.id||res.data?.is_ca_meetup!==true)return null;
+        m=res.data;
+      }
+      // Current registered thumbnail data is already present on My Community.
+      // Other entry points may only have avatar_url; narrow read, never update.
+      let iconCommunity=community;
+      if(!Object.hasOwn(community,"avatar_thumbnail_path")){
+        try{const result=await client.from("communities").select("id,avatar_url,avatar_thumbnail_path,avatar_last_changed_at").eq("id",community.id).maybeSingle();if(!current())return null;if(!result.error&&result.data?.id===community.id)iconCommunity=result.data;}catch{if(!current())return null;}
+      }
+      if(!current())return null;
+      return {key,communityId:community.id,communityName:community.name,meetup:m,iconSources:mod.communityMedalSources(client,iconCommunity)};
+    }:undefined;
+    return personalBest.open({feature,communityId:community.id,communityName:community.name,medalSources:feature==="yearbook"?mod.communityMedalSources(client,community):undefined,meetupId,isCurrent:()=>g===pbGeneration&&valid(),action,loadRecordContext});
   }
   const nav=document.getElementById("nav");
 
@@ -583,7 +603,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       document.getElementById("retryHistory").onclick=function(){void renderCommunity(id)};
       return;
     }
-    void openPersonalBest("record",community,isCurrent);
+    void openPersonalBest("record",community,isCurrent,undefined,undefined,document.body,meetups);
     const historyCategoryEntries=meetups.map(function(m,index){return {m,index}});
     const categoryFiltered=historyCategoryEntries.filter(function(entry){
       return meetupHistoryCategory==="all"||historyCategoryModule.classifyMeetup(entry.m)===meetupHistoryCategory;
@@ -785,7 +805,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       button.onclick=async function(){
         if(button.disabled)return;button.disabled=true;recordRoot.replaceChildren();
         const valid=()=>back.isConnected&&isCurrent();
-        const shown=await openPersonalBest("record",community,valid,"view",m.id,recordRoot);
+        const shown=await openPersonalBest("record",community,valid,"view",m.id,recordRoot,[m]);
         if(valid()&&!shown){recordRoot.textContent="表示できる記録がありません。";}
         if(valid())button.disabled=false;
       };
