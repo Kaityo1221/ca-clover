@@ -11,7 +11,10 @@ export function mountCANotebook({host,gateway,onBack,adminCreate=false}){
  let destroyed=false,mode="create",kind="all",level="all",query="",editIndex=-1,editOfficialId=null,error="",message="";
  let chosen=[null,null],which=0,gen=1,all=[],term="",loadId=0,searchMode=false;
  let draftCommon="",draftDifference="",draftLevel="";
- const genCache=new Map();
+ const genCache=new Map(),genPending=new Map();
+ const normalize=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+96));
+ const keys=x=>[x.jp,x.en,x.no].map(normalize);
+ let searchTimer;
  let busy=false,pendingAdminEntry=null;
  function nav(){
   return '<div class="zim-tabs" role="group" aria-label="お題の操作モード">'+
@@ -45,25 +48,26 @@ export function mountCANotebook({host,gateway,onBack,adminCreate=false}){
  function rememberForm(){draftCommon=host.querySelector("#zim-note")?.value||"";draftDifference=host.querySelector("#zim-difference")?.value||"";draftLevel=host.querySelector("#zim-level")?.value||""}
  async function save(){if(busy)return;rememberForm();if(!chosen[0]||!chosen[1]||!draftCommon.trim()||!draftDifference.trim()||!draftLevel){error="全必須項目を入力してください";draw();return}busy=true;error="";message="";draw();try{const submitted=pendingAdminEntry?{entry:pendingAdminEntry}:await gateway.request("POST",{action:"submit",topic:{a:chosen[0].jp,b:chosen[1].jp,aNo:chosen[0].no,bNo:chosen[1].no,common:draftCommon,difference:draftDifference,level:draftLevel}});if(adminCreate){const entry=submitted?.entry;if(!entry?.id||entry.status!=="pending"||!Number.isInteger(entry.edit_revision))throw Error("投稿結果を確認できません。お題管理で確認してください。");pendingAdminEntry=entry;const result=await gateway.request("POST",{action:"move-status",id:entry.id,expectedStatus:entry.status,expectedRevision:entry.edit_revision,targetStatus:"published",confirmPublish:true,confirmDelete:false});if(String(result?.entry?.id)!==String(entry.id)||result.entry.status!=="published")throw Error("承認結果を確認できません。お題管理で確認してください。");pendingAdminEntry=null;}chosen=[null,null];draftCommon="";draftDifference="";draftLevel="";message=adminCreate?"登録・承認しました。":"投稿を受け付けました。"}catch(e){error=pendingAdminEntry?"投稿済みですが承認を確認できません。再度登録ボタンを押すか、お題管理で確認してください。":e.message||"投稿失敗"}busy=false;if(!destroyed)draw()}
  function renderChoices(){
-  const choices=all.filter(x=>!term||x.jp.includes(term)||(x.en||"").toLowerCase().includes(term.toLowerCase())||x.no.includes(term)).slice(0,200);
+  const q=normalize(term);const rank=x=>keys(x).some(k=>k.startsWith(q))?0:1;const choices=all.filter(x=>!q||keys(x).some(k=>k.includes(q))).sort((a,b)=>rank(a)-rank(b)).slice(0,200);
   const list=dialog.querySelector(".zim-list");
   if(list)list.innerHTML=choices.map(x=>'<button type="button" data-id="'+clean(x.no)+'">'+clean(x.jp)+'<small>No.'+clean(x.no)+' / Gen '+clean(x.gen)+' / '+clean(x.en)+'</small></button>').join("")||'<p>候補がありません</p>';
  }
  function showPicker(){
   dialog.innerHTML='<div class="zim-top"><b>ポケモン'+(which?"B":"A")+'を選択</b> <button type="button" data-close class="zim-act alt">閉じる</button>'+
    '<input class="zim-input" aria-label="名前検索" placeholder="名前・図鑑番号" autocomplete="off" value="'+clean(term)+'">'+
-   '<button type="button" data-search class="zim-act">🔎 検索する</button></div>'+
+   '</div>'+
    '<div class="zim-tabs">'+Array.from({length:9},(_,i)=>'<button data-gen="'+(i+1)+'" aria-selected="'+(gen===i+1)+'">Gen '+(i+1)+'</button>').join("")+'</div>'+
    '<div class="zim-list"></div>';renderChoices();
  }
  async function getGen(n){
   if(genCache.has(n))return genCache.get(n);
-  const r=await fetch(URL_ROOT+"gen"+n+".json");if(!r.ok)throw Error("Generation "+n+" unavailable");
+  if(genPending.has(n))return genPending.get(n);
+  const pending=(async()=>{const r=await fetch(URL_ROOT+"gen"+n+".json");if(!r.ok)throw Error("Generation "+n+" unavailable");
   const v=await r.json();if(!Array.isArray(v))throw Error("Invalid list");
-  const rows=v.filter(x=>x&&typeof x.jp==="string"&&typeof x.no==="string");genCache.set(n,rows);return rows;
+  const rows=v.filter(x=>x&&typeof x.jp==="string"&&typeof x.no==="string");genCache.set(n,rows);return rows;})();genPending.set(n,pending);try{return await pending}finally{genPending.delete(n)}
  }
- async function changeGen(n){
-  gen=n;searchMode=false;term="";const search=dialog.querySelector(".zim-top input");if(search){search.value="";search.blur()}
+ async function changeGen(n,keepFocus=false){
+  clearTimeout(searchTimer);gen=n;searchMode=false;term="";const search=dialog.querySelector(".zim-top input");if(search){search.value="";if(!keepFocus)search.blur()}
   all=[];const requestId=++loadId;
   dialog.querySelectorAll("[data-gen]").forEach(b=>b.setAttribute("aria-selected",String(Number(b.dataset.gen)===n)));
   renderChoices();
@@ -71,8 +75,8 @@ export function mountCANotebook({host,gateway,onBack,adminCreate=false}){
   catch{if(!destroyed&&requestId===loadId)dialog.querySelector(".zim-list").textContent="一覧を取得できませんでした。"}
  }
  async function searchAll(){
-  const search=dialog.querySelector(".zim-top input");const value=(search?.value||"").trim();search?.blur();
-  if(!value){await changeGen(gen);return}
+  const search=dialog.querySelector(".zim-top input");const value=(search?.value||"").trim();
+  if(!value){await changeGen(gen,true);return}
   const requestId=++loadId;term=value;searchMode=true;all=[];
   dialog.querySelectorAll("[data-gen]").forEach(b=>b.setAttribute("aria-selected","false"));
   const list=dialog.querySelector(".zim-list");if(list)list.textContent="全世代を検索中…";
@@ -80,7 +84,7 @@ export function mountCANotebook({host,gateway,onBack,adminCreate=false}){
   if(destroyed||requestId!==loadId)return;
   all=results.filter(x=>x.status==="fulfilled").flatMap(x=>x.value);
   if(results.every(x=>x.status==="rejected")){if(list)list.textContent="一覧を取得できませんでした。";return}
-  const first=all.find(x=>x.jp.includes(value)||(x.en||"").toLowerCase().includes(value.toLowerCase())||x.no.includes(value));
+  const first=all.find(x=>keys(x).some(k=>k.includes(normalize(value))));
   if(first){gen=Number(first.gen)||gen}
   dialog.querySelectorAll("[data-gen]").forEach(b=>b.setAttribute("aria-selected",String(!!first&&Number(b.dataset.gen)===gen)));
   renderChoices();
@@ -88,14 +92,14 @@ export function mountCANotebook({host,gateway,onBack,adminCreate=false}){
  const onClick=e=>{if(e.target.closest("[data-back],[data-catalog-view=book]")){destroy();onBack();return}if(busy)return;if(pendingAdminEntry){if(e.target.closest("[data-save]"))void save();return}const c=e.target.closest("[data-choose]");if(c){rememberForm();which=Number(c.dataset.choose);term="";showPicker();dialog.showModal();void changeGen(gen);return}if(e.target.closest("[data-save]"))void save()};
  const onDialog=e=>{
   if(e.target.closest("[data-close]")){dialog.close();return}
-  if(e.target.closest("[data-search]")){void searchAll();return}
   const g=e.target.closest("[data-gen]");if(g){void changeGen(Number(g.dataset.gen));return}
   const pick=e.target.closest("[data-id]");
   if(pick){const x=all.find(p=>p.no===pick.dataset.id);
    if(x){chosen[which]=x;gen=Number(x.gen)||gen;dialog.close();draw()}return}
  };
- const onKey=e=>{if(e.target.matches(".zim-top input")&&e.key==="Enter"&&!e.isComposing){e.preventDefault();void searchAll()}};
- host.addEventListener("click",onClick);dialog.addEventListener("click",onDialog);dialog.addEventListener("keydown",onKey);
- function destroy(){destroyed=true;host.removeEventListener("click",onClick);dialog.close();dialog.remove();style.remove()}
+ const onInput=e=>{if(!e.target.matches(".zim-top input")||e.isComposing)return;clearTimeout(searchTimer);++loadId;all=[];term=e.target.value.trim();const list=dialog.querySelector(".zim-list");if(list)list.textContent="検索中…";searchTimer=setTimeout(()=>void searchAll(),120)};
+ const onKey=e=>{if(e.target.matches(".zim-top input")&&e.key==="Enter"&&!e.isComposing){e.preventDefault();clearTimeout(searchTimer);void searchAll()}};
+ host.addEventListener("click",onClick);dialog.addEventListener("click",onDialog);dialog.addEventListener("keydown",onKey);dialog.addEventListener("input",onInput);dialog.addEventListener("compositionend",onInput);dialog.addEventListener("close",()=>{clearTimeout(searchTimer);++loadId});
+ function destroy(){clearTimeout(searchTimer);destroyed=true;host.removeEventListener("click",onClick);dialog.close();dialog.remove();style.remove()}
  draw();return destroy;
 }
