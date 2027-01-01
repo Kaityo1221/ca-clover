@@ -1,27 +1,28 @@
 import {prepare2DCommunityMedal} from './year-book-medal.mjs';
 import {yearJST,meetupCategory,meetupCategoryLabel} from './personal-best-core.mjs';
-export function aggregateYear({history,communityId,year,coverageComplete,coverageFrom,coverageTo,allowPartial=false}) {
- if((coverageComplete!==true&&!allowPartial)||!Array.isArray(history)||!Number.isInteger(year))return {status:'HOLD'};
+export function aggregateYear({history,communityId,year}) {
+ if(!Array.isArray(history)||!Number.isInteger(year))return {status:'HOLD'};
  const rows=history.filter(x=>x.community_id===communityId&&x.is_ca_meetup===true);
- if(rows.some(x=>!x.id||!Number.isFinite(Date.parse(x.starts_at))||!Number.isFinite(Date.parse(x.ends_at))||Date.parse(x.ends_at)<Date.parse(x.starts_at))||new Set(rows.map(x=>x.id)).size!==rows.length)return {status:'HOLD'};
+ if(rows.some(x=>!x.id||!Number.isFinite(Date.parse(x.starts_at)))||new Set(rows.map(x=>x.id)).size!==rows.length)return {status:'HOLD'};
  rows.sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at)||String(a.id).localeCompare(String(b.id)));
  const selected=rows.filter(x=>yearJST(Date.parse(x.starts_at))===year),months=Array(12).fill(0);
- const start=Date.UTC(year,0,1)-32400000,end=Date.UTC(year+1,0,1)-32400000-1;
- const from=Date.parse(coverageFrom),to=Date.parse(coverageTo);
- const full=coverageComplete===true&&(!allowPartial||Number.isFinite(from)&&Number.isFinite(to)&&from<=start&&to>=end);
- if(!selected.length&&full)return {status:'EMPTY',year,months,activeMonths:0,meetups:0,total:0,best:null,records:0,partial:false};
+ if(selected.some(x=>!Number.isFinite(Date.parse(x.ends_at))||Date.parse(x.ends_at)<Date.parse(x.starts_at)))return {status:'HOLD'};
+ if(!selected.length)return {status:'EMPTY',year,months,activeMonths:0,meetups:0,total:0,best:null,records:0,partial:false};
  const valid=x=>Number.isSafeInteger(x.checkin_count)&&x.checkin_count>=0;
  for(const x of selected)months[new Date(Date.parse(x.starts_at)+32400000).getUTCMonth()]++;
- if(allowPartial&&!full)for(let i=0;i<12;i++)if(months[i]===0&&!(coverageComplete===true&&from<=Date.UTC(year,i,1)-32400000&&to>=Date.UTC(year,i+1,1)-32400000-1))months[i]=null;
- const known=selected.filter(valid),complete=selected.every(valid);let best=null;
+ const complete=selected.every(valid);let best=null;
+ const total=complete?selected.reduce((s,x)=>s+x.checkin_count,0):null;
  if(complete)for(const x of selected)if(!best||x.checkin_count>best.checkin_count)best=x;
  let records=null;
- if(full&&rows.filter(x=>yearJST(Date.parse(x.starts_at))<=year).every(valid)){
+ // Stored prior rows are optional for this metric; they never gate annual activity.
+ if(rows.filter(x=>yearJST(Date.parse(x.starts_at))<=year).every(valid)){
  records=0;for(const x of selected){const prior=rows.filter(y=>Date.parse(y.starts_at)<Date.parse(x.starts_at));const groups=[prior,prior.filter(y=>yearJST(Date.parse(y.starts_at))===year),prior.filter(y=>meetupCategoryLabel(x)&&meetupCategoryLabel(y)&&meetupCategory(y)===meetupCategory(x))];if(x.checkin_count>0&&groups.some(g=>g.length&&g.every(y=>y.checkin_count<x.checkin_count)))records++;}}
- return {status:'READY',year,months,activeMonths:!full&&!selected.length?null:months.filter(Boolean).length,meetups:!full&&!selected.length?null:selected.length,total:complete&&selected.length?known.reduce((s,x)=>s+x.checkin_count,0):null,best,records,partial:!full||!complete};
+ const safeTotal=Number.isSafeInteger(total)?total:null;
+ return {status:'READY',year,months,activeMonths:months.filter(Boolean).length,meetups:selected.length,total:safeTotal,best,records,partial:!complete||safeTotal===null};
 }
 
-const partialNotice='取得済みの活動データをもとに集計しています。未取得の実績は集計対象外です。';
+
+const partialNotice='一部のチェックイン実績が未取得のため、該当する数値は集計対象外です。';
 const metricText=(value,unit)=>value===null||value===undefined?'集計対象外':String(value)+unit;
 
 // Feature-only view; caller supplies authenticated, server-aggregated data.
@@ -58,6 +59,6 @@ export async function shareYearBook(data,communityName,previewRoot,medalImage){
  line(community,540,hasMedal?522:435,nameSize,white,'bold');line('あなたが歩んだ一年',540,hasMedal?567:486,36,white);
  const metrics=[['年間ミートアップ',metricText(data.meetups,'回')],...(data.total===null?(data.partial?[['延べチェックイン','集計対象外']]:[]):[['延べチェックイン',`${data.total.toLocaleString('ja-JP')}人`]]),...(data.best?[['最高チェックイン',`${data.best.checkin_count.toLocaleString('ja-JP')}人`]]:data.partial?[['最高チェックイン','集計対象外']]:[]),['活動した月',metricText(data.activeMonths,'か月')]];
  metrics.forEach(([label,value],i)=>{const col=i%2,row=Math.floor(i/2),x=col?558:72,y=(hasMedal?600:533)+row*155;ctx.fillStyle='#244e37';ctx.fillRect(x,y,450,137);line(label,x+225,y+45,31,white);line(value,x+225,y+107,53,gold,'bold',410);});
- if(data.partial){line('取得済みの活動データをもとに集計',540,912,26,gold);line('未取得の実績は集計対象外です。',540,950,26,gold);}else line('一年間頑張った自分に、拍手を。',540,926,37,white,'bold');line(`CA Clover — ${data.year} YEAR BOOK`,540,990,28,gold);
+ if(data.partial){line('一部のチェックイン実績が未取得',540,912,26,gold);line('該当する数値は集計対象外です。',540,950,26,gold);}else line('一年間頑張った自分に、拍手を。',540,926,37,white,'bold');line(`CA Clover — ${data.year} YEAR BOOK`,540,990,28,gold);
  const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('PNG')),'image/png'));const file=new File([blob],`CA-Clover-${data.year}.png`,{type:'image/png'});if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file]});return;}if(previewRoot?.isConnected&&typeof canvas.toDataURL==='function'){previewRoot.querySelector('.yb-share-preview')?.remove();const image=document.createElement('img');image.className='yb-share-preview';image.alt='年間活動シェアカード';image.style.maxWidth='100%';image.src=canvas.toDataURL('image/png');previewRoot.append(image);}const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
