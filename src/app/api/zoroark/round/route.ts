@@ -81,8 +81,11 @@ export async function POST(request: NextRequest) {
     const input = validateRoundRequest(body);
     if (!input) return response(request,{error:"人数または難易度が不正です。"},400);
 
-    const additional = catalogRuntimeEnabled() ? await runtimePublishedPairs(supabase).catch(()=>[]) : [];
-    const pair = chooseZoroarkPair(input.difficulty,input.recent,undefined,additional);
+    const enabled=catalogRuntimeEnabled();
+    const additional = enabled ? await runtimePublishedPairs(supabase) : [];
+    const deleted=enabled?await supabase.from("zoroark_lite_deleted_builtin").select("id"):null;
+    if(deleted?.error)throw new Error("Deleted topic list unavailable");
+    const pair = chooseZoroarkPair(input.difficulty,input.recent,undefined,additional,deleted?.data?.map(x=>x.id)||[]);
     const round = createZoroarkRound(input.count,pair);
     return response(request,{round},200);
   } catch {
