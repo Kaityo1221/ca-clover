@@ -1,0 +1,29 @@
+name: YEAR BOOK V2 public SHA256 verification
+on:
+  push:
+    branches: ['verify/year-book-v2-public-20270101']
+    paths: ['.github/workflows/year-book-v2-public-verify.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'Kaityo1221/ca-clover' && !github.event.repository.private && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify deployed public files only
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          for file in year-book.mjs personal-best-core.mjs personal-best-entry.mjs year-book-medal.mjs; do
+            curl --fail --silent --show-error --proto '=https' --connect-timeout 10 --max-time 20 -H 'Cache-Control: no-cache' "https://kaityo1221.github.io/ca-clover/$file" -o "$file"
+          done
+          sha256sum year-book.mjs personal-best-core.mjs personal-best-entry.mjs year-book-medal.mjs
+          sha256sum -c <<'SHA'
+          26f65fdcd715704ac7f0e150b6cf648174e87bfa9d8c8f2358e4e3a57a15b732  year-book.mjs
+          a5c225ea667243f22c8f9153f89b8c37c58d1e9815732127825c49edf9f01d84  personal-best-core.mjs
+          1dbda96f8adfd7798dea618edcb74cfb89b31052966bb522a04c5d2bee4dedfd  personal-best-entry.mjs
+          a80cf5e30e59556f04c00a1ad7b3d2cb5bd6a0fb02ed76fdff0cfacb9c34dfe5  year-book-medal.mjs
+          SHA
+          echo PUBLIC_SHA256_4_OF_4_PASS
