@@ -70,9 +70,10 @@
 <script>
 (function(){
   "use strict";
-  const SUPABASE_URL="https://wgiittrvgtiosogyhfcl.supabase.co";
-  const SUPABASE_KEY="sb_publishable_QTCqijfNvnysUTMylNIyTA_6ngosaPN";
-  const ROOT="https://kaityo1221.github.io/ca-clover/";
+  if(location.protocol!=="https:" || !location.hostname.endsWith(".vercel.app") || location.hostname==="ca-clover.vercel.app"){document.getElementById("app").textContent="隔離プレビュー専用です";return;}
+  const SUPABASE_URL="https://txwpkgfpfibfkggzictj.supabase.co";
+  const SUPABASE_KEY="sb_publishable_jGOXQufEPsJ1U8Vpxq9g_w_G6ts0sSy";
+  const ROOT=location.origin+"/";
   const VERSION="my-community-20260927-feature-focus1";
   const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{
     auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"pkce"}
@@ -96,7 +97,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       if((scope==="all"||payload?.action==="move-status")&&profile.role!=="admin")throw Error("ADMIN専用です。");
       const {data,error}=await client.auth.getSession();
       if(error||!data.session?.access_token||data.session.user.id!==session.user.id)throw Error("再ログインしてください。");
-      const url="https://ca-clover.vercel.app/api/zoroark/notebook"+(method==="GET"?"?scope="+encodeURIComponent(scope||"mine"):"");
+      const url="/api/zoroark/notebook"+(method==="GET"?"?scope="+encodeURIComponent(scope||"mine"):"");
       const res=await fetch(url,{method,cache:"no-store",credentials:"omit",headers:{Authorization:"Bearer "+data.session.access_token,...(method==="POST"?{"Content-Type":"application/json"}:{})},...(method==="POST"?{body:JSON.stringify(payload)}:{})});
       const body=await res.json().catch(()=>({}));if(!res.ok)throw Error(body.error||"通信エラー");return body;
     }
@@ -106,7 +107,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       if(!session?.user?.id || !["ca","admin"].includes(profile?.role))throw Error("CAまたはADMINのみゲームマスターになれます。");
       const {data,error}=await client.auth.getSession();
       if(error||!data.session?.access_token||data.session.user.id!==session.user.id)throw Error("再ログインしてください。");
-      const res=await fetch("https://ca-clover.vercel.app/api/zoroark/round",{
+      const res=await fetch("/api/zoroark/round",{
         method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+data.session.access_token},
         body:JSON.stringify(input),cache:"no-store",credentials:"omit"
       });
