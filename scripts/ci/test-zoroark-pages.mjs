@@ -70,7 +70,7 @@ assert.ok(moduleSource.includes('if(document.hidden&&phase==="card-private")'),"
 assert.ok(moduleSource.includes('voteFinalists=result.candidates'),"Mimikyu runoff is retained");
 assert.ok(moduleSource.includes('visible?privatePrompt()'),"manual mode role reveal is retained");
 assert.ok(moduleSource.includes('(visible?privatePrompt()'),"private roles only render after a player opens the hidden topic");
-assert.ok(moduleSource.includes('役職は表示せず、自分のお題だけを本人に表示します'),"private roles stay hidden");
+assert.ok(!moduleSource.includes('役職は表示せず、自分のお題だけを本人に表示します'),"unnecessary setup explanation removed");
 assert.ok(!moduleSource.match(/function privatePrompt\(\)\{[\s\S]*?\n \}/)?.[0].includes("zg-role-reveal"),"private prompt has no role box");
 assert.ok(moduleSource.includes('esc(round.prompts[player])'),"topic escaped before DOM");
 assert.ok(moduleSource.includes('return destroy;'),"timer and handlers cleanup");
@@ -186,7 +186,7 @@ tap("face-to-face");
 assert.ok(fakeHost.innerHTML.includes("⚙️ ゲーム設定"),"face-to-face opens unified settings without another mode page");
 assert.ok(fakeHost.innerHTML.includes('id="zg-mimikyu" type="checkbox">'),"Mimikyu defaults off");
 assert.ok(!fakeHost.innerHTML.includes('zg-show-roles'),"setup has no role visibility checkbox");
-assert.ok(fakeHost.innerHTML.includes('役職は表示せず、自分のお題だけを本人に表示します'),"hidden role explanation appears in setup");
+assert.ok(!fakeHost.innerHTML.includes('役職は表示せず、自分のお題だけを本人に表示します'),"unnecessary setup explanation absent");
 assert.ok(fakeHost.innerHTML.includes('value="180">3分'),"three-minute talk option exists");
 assert.ok(fakeHost.innerHTML.includes("おまかせ（42組）"),"all difficulty option available");
 tap("start");
