@@ -57,7 +57,7 @@ pre.json{white-space:pre-wrap;word-break:break-word;background:#0f172a;color:#e2
   <a class="logo" href="./">🍀</a>
   <div class="brandblock"><div class="brand">CA Clover</div><div class="sub">Japan Community Activity Dashboard</div></div>
   <div class="grow"></div>
-  <nav class="nav"><a href="./">一般ユーザーページ</a><button id="homeBtn">管理メニュー</button><button id="logoutBtn">ログアウト</button></nav>
+  <nav class="nav"><a href="./?view=ca">一般ユーザーページ</a><button id="homeBtn">管理メニュー</button><button id="logoutBtn">ログアウト</button></nav>
 </div></header>
 <main id="app" class="wrap"></main>
 <script>
@@ -709,7 +709,7 @@ async function render(){
  if(r==="coverage")return coverage();
  if(r==="watch")return watch();
  if(r==="windows")return windows();
- if(r==="preview")return preview();
+ if(r==="preview"){location.href="./?view=ca";return;}
  go("home");
 }
 (async()=>{await loadAuth();await render()})();
