@@ -1,3 +1,4 @@
+-- Production initial seed: all 42 originals. Do not replay on migrated QA.
 -- Set the transaction-local zoroark.seed_admin to an existing ADMIN profile UUID before execution.
 INSERT INTO public.zoroark_topic_candidates(pair_key,a,b,common,difference,level,status,submitted_by,published_by,published_at)
 SELECT least(lower(a),lower(b))||'|'||greatest(lower(a),lower(b)),a,b,common,difference,level,'published',current_setting('zoroark.seed_admin')::uuid,current_setting('zoroark.seed_admin')::uuid,now() FROM (VALUES
@@ -44,7 +45,7 @@ SELECT least(lower(a),lower(b))||'|'||greatest(lower(a),lower(b)),a,b,common,dif
 ('h14','hard','パチリス','エモンガ','小さなリス型のでんきタイプ','エモンガはひこうタイプも持つ'),
 ('h15','hard','ダンゴロ','ガントル','岩石の体を持ついわタイプ','ガントルはダンゴロの進化形')
 ) AS seed(original_id,level,a,b,common,difference)
-WHERE NOT EXISTS (SELECT 1 FROM public.zoroark_lite_deleted_builtin d WHERE d.id=seed.original_id);
+;
 
 DELETE FROM public.zoroark_topic_builtin_pairs;
 CREATE OR REPLACE FUNCTION public.zoroark_lite_delete(p_id bigint,p_expected_status text,p_expected_revision integer,p_confirm boolean) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ DECLARE v public.zoroark_topic_candidates%ROWTYPE; BEGIN IF NOT public.zoroark_topic_is_admin() OR NOT EXISTS(SELECT 1 FROM public.zoroark_topic_notebook_control WHERE singleton AND writes_enabled) THEN RAISE EXCEPTION 'denied' USING ERRCODE='42501'; END IF; IF p_confirm IS DISTINCT FROM true THEN RAISE EXCEPTION 'confirmation required' USING ERRCODE='22023'; END IF; SELECT * INTO v FROM public.zoroark_topic_candidates WHERE id=p_id FOR UPDATE; IF NOT FOUND OR v.status IS DISTINCT FROM p_expected_status OR v.edit_revision IS DISTINCT FROM p_expected_revision THEN RAISE EXCEPTION 'stale' USING ERRCODE='40001'; END IF; DELETE FROM public.zoroark_topic_change_audit WHERE topic_id=p_id; DELETE FROM public.zoroark_topic_audit WHERE topic_id=p_id; DELETE FROM public.zoroark_topic_candidates WHERE id=p_id; RETURN p_id; END $$;
