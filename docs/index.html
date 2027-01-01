@@ -960,7 +960,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       if(!["ca","admin"].includes(profile?.role)||((admin||adminCreate)&&profile.role!=="admin")){app.innerHTML='<section class="card">権限がありません。</section>';return}
       app.innerHTML='<section class="card">ネタ帳を読み込み中…</section>';
       try{
-        const mod=admin?await import("./zoroark-admin-notebook.mjs?v=lite-v1-admin-create"):await import("./zoroark-ca-notebook.mjs?v=lite-v1-admin-create");
+        const mod=admin?await import("./zoroark-admin-notebook.mjs?v=lite-v1-admin-create"):await import("./zoroark-ca-notebook.mjs?v=lite-v1-artwork");
         if(token!==renderToken)return;
         ideasLeave=(admin?mod.mountAdminNotebook:mod.mountCANotebook)({host:app,gateway:zoroarkLiteGateway,adminCreate,onCreate:function(){go("zoroark-admin-create")},onBack:function(){go(adminCreate?"zoroark-review":"mini-games")}});
       }catch(e){if(token===renderToken)app.innerHTML='<section class="card">ネタ帳を読み込めませんでした。</section>';}
