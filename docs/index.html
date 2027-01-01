@@ -336,7 +336,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       return;
     }
     const items=[]; // The top-left Clover is the My Community home action.
-    if(["ca","admin"].includes(profile?.role))items.push([profile.role==="admin"?"zoroark-review":"zoroark-submit","🦊 お題管理"]); 
+    if(["ca","admin"].includes(profile?.role))items.push([profile.role==="admin"?"zoroark-review":"zoroark-submit",profile.role==="admin"?"🦊 お題管理":"🦊 お題募集中！"]); 
     nav.innerHTML=items.map(function(x){
       return '<button data-go="'+x[0]+'" class="'+(route()===x[0]?"on":"")+'">'+x[1]+'</button>'
     }).join("")+(profile&&profile.role==="admin"?'<a href="./admin.html?v=20260921-1815" style="border:0;border-radius:999px;padding:9px 13px;background:#ede9fe;color:#6d28d9;font-weight:900;text-decoration:none">管理画面</a>':"");
