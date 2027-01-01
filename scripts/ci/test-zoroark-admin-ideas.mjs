@@ -9,7 +9,7 @@ assert.ok(html.includes('if(profile?.role!=="admin")'));
 assert.ok(html.includes('ideasLeave()'));
 assert.ok(html.includes('if(["ca","admin"].includes(profile?.role))items.push([profile.role==="admin"?"zoroark-review":"zoroark-submit",profile.role==="admin"?"🦊 お題管理":"🦊 お題募集中！"])'));
 assert.ok(!html.includes('📨 投稿の審査'));
-assert.ok(html.includes('(admin&&profile.role!=="admin")'));
+assert.ok(html.includes('((admin||adminCreate)&&profile.role!=="admin")'));
 assert.ok(module.includes('if(role!=="admin")throw Error'));
 assert.ok(module.includes('data-gen'));
 assert.ok(module.includes('data-choose'));
