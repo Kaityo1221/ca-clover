@@ -90,6 +90,17 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
   let session=null, profile=null, busy=false, flash=null, communityPeriod=90, meetupHistoryLimit=25, communityFeatureView="home", renderToken=0, zoroarkLeave=null, ideasLeave=null;
   // Restricted capability: only a CA-authorized game request crosses this page boundary.
   // The caller receives the round, never the Supabase access token.
+  const zoroarkLiteGateway={
+    async request(method,payload,scope){
+      if(!session?.user?.id||!["ca","admin"].includes(profile?.role))throw Error("CAログインが必要です。");
+      if((scope==="all"||payload?.action==="move-status")&&profile.role!=="admin")throw Error("ADMIN専用です。");
+      const {data,error}=await client.auth.getSession();
+      if(error||!data.session?.access_token||data.session.user.id!==session.user.id)throw Error("再ログインしてください。");
+      const url="https://ca-clover.vercel.app/api/zoroark/notebook"+(method==="GET"?"?scope="+encodeURIComponent(scope||"mine"):"");
+      const res=await fetch(url,{method,cache:"no-store",credentials:"omit",headers:{Authorization:"Bearer "+data.session.access_token,...(method==="POST"?{"Content-Type":"application/json"}:{})},...(method==="POST"?{body:JSON.stringify(payload)}:{})});
+      const body=await res.json().catch(()=>({}));if(!res.ok)throw Error(body.error||"通信エラー");return body;
+    }
+  };
   const zoroarkGateway={
     async newRound(input){
       if(!session?.user?.id || !["ca","admin"].includes(profile?.role))throw Error("CAまたはADMINのみゲームマスターになれます。");
@@ -325,7 +336,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       return;
     }
     const items=[]; // The top-left Clover is the My Community home action.
-    if(profile?.role==="admin")items.push(["zoroark-ideas","🦊 お題管理"]);
+    if(profile?.role==="admin")items.push(["zoroark-review","📨 投稿の審査"],["zoroark-ideas","🦊 お題管理"]);
     nav.innerHTML=items.map(function(x){
       return '<button data-go="'+x[0]+'" class="'+(route()===x[0]?"on":"")+'">'+x[1]+'</button>'
     }).join("")+(profile&&profile.role==="admin"?'<a href="./admin.html?v=20260921-1815" style="border:0;border-radius:999px;padding:9px 13px;background:#ede9fe;color:#6d28d9;font-weight:900;text-decoration:none">管理画面</a>':"");
@@ -944,6 +955,17 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     header();
     let v=route();
     if(v==="admin"&&profile.role!=="admin"){v="my";location.hash="my"}
+    if(v==="zoroark-submit"||v==="zoroark-review"){
+      const admin=v==="zoroark-review";
+      if(!["ca","admin"].includes(profile?.role)||(admin&&profile.role!=="admin")){app.innerHTML='<section class="card">権限がありません。</section>';return}
+      app.innerHTML='<section class="card">ネタ帳を読み込み中…</section>';
+      try{
+        const mod=admin?await import("./zoroark-admin-notebook.mjs?v=lite-v1"):await import("./zoroark-ca-notebook.mjs?v=lite-v1");
+        if(token!==renderToken)return;
+        ideasLeave=(admin?mod.mountAdminNotebook:mod.mountCANotebook)({host:app,gateway:zoroarkLiteGateway,onBack:function(){go("mini-games")}});
+      }catch(e){if(token===renderToken)app.innerHTML='<section class="card">ネタ帳を読み込めませんでした。</section>';}
+      return;
+    }
     if(v==="zoroark-ideas"){
       if(profile?.role!=="admin"){app.innerHTML='<section class="card"><h2>🔒 ADMIN専用</h2><p>この画面は管理者だけが利用できます。</p></section>';return}
       app.innerHTML='<section class="card">お題メモを読み込み中...</section>';
@@ -959,9 +981,9 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       app.innerHTML='<section class="card"><h2>🦊 ゲームの準備中…</h2></section>';
       const host=app;
       try{
-        const module=await import("./zoroark-local.mjs?v=20261116-round-error-retry1");
+        const module=await import("./zoroark-local.mjs?v=lite-v1");
         if(token!==renderToken||!host.isConnected)return;
-        zoroarkLeave=module.mountZoroark({host,gateway:zoroarkGateway,onBack:function(){go("my")}});
+        zoroarkLeave=module.mountZoroark({host,gateway:zoroarkGateway,onBack:function(){go("my")},onNotebook:function(){go(profile.role==="admin"?"zoroark-review":"zoroark-submit")}});
       }catch(_err){if(token===renderToken)app.innerHTML='<section class="card"><h2>ゲームを起動できません</h2><p>画面を再読み込みしてください。</p><button class="btn section" id="gameBack">戻る</button></section>';const b=document.getElementById("gameBack");if(b)b.onclick=function(){go("my")}}
       return;
     }
