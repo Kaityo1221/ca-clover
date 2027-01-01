@@ -1,104 +1,99 @@
-import {makePokemonPickerV8} from "./zoroark-pokemon-picker-v8.mjs";
-// Isolated, read-only-by-default UI: no auth token is ever handed to this module.
-const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const levels={easy:"初級",normal:"中級",hard:"上級"};
-const status={pending:"審査待ち",approved:"採用候補",published:"公開済み",retired:"出題停止",rejected:"非採用",deleted:"削除済み"};
-const blank=()=>({a:"",b:"",aNo:"",bNo:"",common:"",difference:"",level:"normal"});
-
+const URL_ROOT="https://raw.githubusercontent.com/Kaityo1221/Global-EN-Trainer/main/data/";
+const clean=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const levelOptions=[["","未設定"],["easy","初級"],["normal","中級"],["hard","上級"]];
 export function mountCANotebook({host,gateway,onBack}){
- if(!host||!gateway||typeof gateway.request!=="function")throw Error("CA notebook gateway required");
- let destroyed=false,busy=false,loading=true,rows=[],form=blank(),editing=null,notice="",error="";
- const picker=makePokemonPickerV8();
  const style=document.createElement("style");
- style.textContent=".zca{max-width:740px;margin:0 auto}.zca .card{margin:12px 0}.zca label{display:block;margin:12px 0 5px;font-weight:850}.zca input,.zca textarea,.zca select{display:block;width:100%;font:inherit;font-size:16px;min-height:44px;padding:10px;border:1px solid #a3e635;border-radius:9px;box-sizing:border-box;background:white;color:#1f2937}.zca textarea{min-height:85px}.zca .actions{display:flex;flex-wrap:wrap;gap:9px;margin:16px 0}.zca button{min-height:44px;border-radius:12px;border:1px solid #84cc16;background:#d9f99d;color:#365314;padding:9px 14px;font:inherit;font-weight:800}.zca button:disabled{opacity:.55}.zca .entry{border:1px solid #d9f99d;padding:14px;border-radius:15px;margin:12px 0;overflow-wrap:anywhere}.zca .meta{font-size:13px;color:#64748b}.zca .notice{padding:12px;border-radius:10px;background:#fef9c3}.zca button:focus-visible{outline:3px solid #365314;outline-offset:3px}";
+ style.textContent=".zim{max-width:700px;margin:auto}.zim-pair{display:grid;grid-template-columns:1fr 24px 1fr;gap:8px;align-items:center;margin:12px 0}.zim-poke{min-width:0;min-height:96px;border:2px solid #bef264;border-radius:18px;background:#f7fee7;font-size:clamp(18px,4vw,26px);font-weight:900;color:#365314;overflow-wrap:anywhere}.zim-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.zim-tabs button{border:1px solid #bef264;border-radius:12px;background:#f7fee7;color:#365314;padding:10px 13px;font:inherit;font-weight:800}.zim-tabs button[aria-pressed=true],.zim-tabs button[aria-selected=true]{background:#a3e635}.zim-input{font:inherit;width:100%;min-width:0;box-sizing:border-box;border:1px solid #bef264;border-radius:11px;padding:11px;color:#1f2937;background:#fff;font-size:16px}.zim-note{min-height:90px;resize:vertical}.zim-label{display:block;margin:14px 0 6px;font-weight:850;color:#365314}.zim-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.zim-act{border:0;border-radius:12px;padding:11px 14px;background:#84cc16;color:#365314;font:inherit;font-weight:900}.zim-act.alt{border:1px solid #bef264;background:#f7fee7}.zim-act.danger{background:#fee2e2;color:#7f1d1d}.zim-msg{padding:12px;border:1px solid #fed7aa;border-radius:12px;background:#fffbeb;color:#854d0e;margin:12px 0}.zim-list-card{border:1px solid #d9f99d;border-radius:14px;margin:11px 0;padding:12px;overflow-wrap:anywhere}.zim-list-card summary{font-weight:850;cursor:pointer;font-size:17px}.zim-list-card summary:focus-visible,.zim-act:focus-visible,.zim-tabs button:focus-visible{outline:3px solid #365314;outline-offset:2px}.zim-meta{font-size:12px;color:#64748b;padding:6px 0}.zim-list-card p{margin:9px 0}.zim-dlg{border:0;border-radius:18px;width:min(94vw,640px);max-height:94dvh;padding:0}.zim-dlg::backdrop{background:#0f172a99}.zim-top{position:sticky;top:0;background:white;padding:15px}.zim-tabs button[aria-selected=true]{background:#a3e635}.zim-list{padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:50dvh;overflow-y:auto}.zim-list button{padding:12px 5px;border-radius:10px;border:1px solid #bef264;background:#f7fee7;color:#365314;font:inherit;font-weight:850}.zim-list small{display:block;color:#64748b;font-size:11px}.zim-search{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}.zim-search .zim-input{flex:1;min-width:165px}.zim-form{padding-top:4px}.zim-form label{display:block}.zim-count{font-weight:850;color:#365314}.zim-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.zim-form details{margin-top:10px}@media(max-width:420px){.zim-grid{grid-template-columns:1fr}.zim-search button{flex:0 0 auto}}";
  document.head.append(style);
- const fields=["a","b","aNo","bNo","common","difference","level"];
- function render(){
-  if(destroyed)return;
-  host.innerHTML='<div class="zca"><section class="card"><div class="actions"><button type="button" data-back>← ゲームへ戻る</button><button type="button" data-refresh '+(busy?'disabled':'')+'>🔄 更新</button></div>'+
-   '<h1>📚 みんなのネタ帳</h1><p>CA専用。お題を提案できます。投稿だけではゲームに出題されません。会長が承認するとゲームの出題候補に追加されます。</p>'+
-   (notice?'<p class="notice" role="status">'+esc(notice)+'</p>':'')+
-   (error?'<p class="notice" role="alert">'+esc(error)+'</p>':'')+'</section>'+
-   '<section class="card"><h2>'+(editing?'✏️ 審査前の投稿を編集':'📝 お題を投稿')+'</h2>'+
-   '<label>ポケモンA</label><input data-field="a" maxlength="80" value="'+esc(form.a)+'"><label>ポケモンB</label><input data-field="b" maxlength="80" value="'+esc(form.b)+'">'+
-   '<label for="zca-common">似ている部分・共通点</label><textarea id="zca-common" data-field="common" maxlength="500" required>'+esc(form.common)+'</textarea>'+
-   '<label for="zca-difference">違う部分</label><textarea id="zca-difference" data-field="difference" maxlength="500" required>'+esc(form.difference)+'</textarea>'+
-   '<label for="zca-level">難易度</label><select id="zca-level" data-field="level">'+Object.entries(levels).map(([k,v])=>'<option value="'+k+'" '+(form.level===k?'selected':'')+'>'+v+'</option>').join("")+'</select>'+
-   '<div class="actions"><button type="button" data-send '+(busy?'disabled':'')+'>'+(editing?'編集を保存':'会長へ投稿')+'</button>'+
-   (editing?'<button type="button" data-cancel>編集をやめる</button>':'')+'</div></section>'+
-   '<section class="card"><h2>📬 自分の投稿</h2><p>審査内容は非公開です。修正できない投稿はサーバーで拒否されます。</p>'+
-   (loading?'<p>読み込み中…</p>':rows.length===0?'<p>まだ投稿はありません。</p>':
-   rows.map(row=>'<article class="entry"><b>'+esc(row.a)+' × '+esc(row.b)+'</b>'+
-    '<p class="meta">#'+esc(row.id)+' · '+esc(levels[row.level]||"")+'</p>'+
-    '<p>共通点：'+esc(row.common)+'</p><p>違い：'+esc(row.difference)+'</p>'+
-    
-    
-    '</article>').join(""))+'</section></div>';
+ const dialog=document.createElement("dialog");dialog.className="zim-dlg";document.body.append(dialog);
+ let destroyed=false,mode="create",kind="all",level="all",query="",editIndex=-1,editOfficialId=null,error="",message="";
+ let chosen=[null,null],which=0,gen=1,all=[],term="",loadId=0,searchMode=false;
+ let draftCommon="",draftDifference="",draftLevel="";
+ const genCache=new Map();
+ let busy=false;
+ function nav(){
+  return '<div class="zim-tabs" role="group" aria-label="お題の操作モード">'+
+   '<button data-catalog-view="create" aria-pressed="'+String(mode==="create")+'">✨ ネタを新しく作る</button>'+
+   '<button data-catalog-view="book" aria-pressed="'+String(mode==="book")+'">📚 ネタ帳</button></div>';
  }
- function onInput(e){const k=e.target?.dataset?.field;if(fields.includes(k))form[k]=e.target.value}
- async function refresh(){
-  if(destroyed)return;
-  loading=true;render();
-  try{
-   const data=await gateway.request("GET",null,"mine");
-   if(!data||!Array.isArray(data.entries))throw Error("取得内容が不正です");
-   if(data.entries.some(x=>Object.prototype.hasOwnProperty.call(x,"status")||
-    Object.prototype.hasOwnProperty.call(x,"reviewed_at")||
-    Object.prototype.hasOwnProperty.call(x,"published_at")))
-    throw Error("非公開の審査状態が含まれるため表示を中止しました");
-   rows=data.entries;error="";
-  }catch(e){error="投稿一覧を確認できません："+(e.message||"通信エラー");rows=[]}
-  loading=false;render();
+ function header(hint){
+  return '<section class="card hero"><button data-back class="zim-act alt">← 戻る</button><h1>📚 みんなのネタ帳</h1>'+
+   '<p class="muted">CA専用 · '+clean(hint)+'</p>'+nav()+'</section>';
  }
- function validate(){
-  const a=form.a.trim(),b=form.b.trim();
-  if(!a||!b||a.normalize("NFKC")===b.normalize("NFKC")||
-     !form.common.trim()||!form.difference.trim()||!levels[form.level])return "全必須項目を入力してください。";
-  if(form.aNo&&!/^\d{1,4}$/.test(form.aNo))return "Aの図鑑番号は4桁以内で入力してください。";
-  if(form.bNo&&!/^\d{1,4}$/.test(form.bNo))return "Bの図鑑番号は4桁以内で入力してください。";
-  return "";
+ function alerts(){
+  return (error?'<p class="zim-msg" role="alert">'+clean(error)+'</p>':"")+
+   (message?'<p class="zim-msg" role="status">'+clean(message)+'</p>':"");
  }
- async function send(){
-  if(busy)return;
-  const invalid=validate();
-  if(invalid){error=invalid;render();return}
-  busy=true;error="";notice="";render();
-  const submitted={...form};
-  const action=editing?"edit":"submit";
-  const payload=editing?{action,id:editing.id,expectedRevision:editing.edit_revision,topic:submitted}:{action,topic:submitted};
-  try{
-   const result=await gateway.request("POST",payload);
-   if(result?.entry&&Object.prototype.hasOwnProperty.call(result.entry,"status"))
-    throw Error("審査情報を含むAPI応答を拒否しました");
-   if(destroyed)return;
-   notice=editing?"投稿の修正を受け付けました。":"投稿を受け付けました。";
-   editing=null;form=blank();
-   loading=true;render();await refresh();
-  }catch(e){error="送信できません："+(e.message||"通信エラー")+". 内容は画面に保持しました。"}
-  busy=false;render();
+ function creationScreen(){
+  const editing=editIndex>=0;
+  return '<main class="zim">'+header(editing?"メモを編集":"新しい組み合わせを作成")+
+   '<section class="card section zim-form"><h2>'+(editing?"✏️ 自作メモを編集":"✨ ネタを新しく作る")+'</h2>'+
+   '<p class="muted small">会長へ投稿し、承認後にゲームへ反映されます。</p>'+
+   '<div class="zim-pair">'+chosen.map((p,i)=>'<button type="button" class="zim-poke" data-choose="'+i+'"><small>ポケモン'+(i?"B":"A")+'</small>'+clean(p?.jp||"選択する")+'</button>').join('<b style="text-align:center">×</b>')+'</div>'+
+   '<label class="zim-label" for="zim-note">似ている部分・共通点</label>'+
+   '<textarea id="zim-note" class="zim-input zim-note" maxlength="500" placeholder="例：2匹とも尻尾が長い">'+clean(draftCommon)+'</textarea>'+
+   '<label class="zim-label" for="zim-difference">違う部分</label>'+
+   '<textarea id="zim-difference" class="zim-input zim-note" maxlength="500" placeholder="例：タイプや進化のしかたが違う">'+clean(draftDifference)+'</textarea>'+
+   '<label class="zim-label" for="zim-level">難易度</label>'+
+   '<select id="zim-level" class="zim-input">'+levelOptions.map(([v,t])=>'<option value="'+v+'"'+(draftLevel===v?' selected':'')+'>'+t+'</option>').join("")+'</select>'+
+   '<div class="zim-actions"><button class="zim-act" data-save '+(busy?'disabled':'')+'>'+(editing?"編集を保存":"会長へ投稿")+'</button>'+
+   '<button class="zim-act alt" data-catalog-view="book">ネタ帳に戻る</button></div>'+alerts()+'</section></main>';
  }
- function onClick(e){
-  const target=e.target.closest("button");
-  if(!target)return;
-  if(target.hasAttribute("data-back")){destroy();onBack();return}
-  if(target.hasAttribute("data-refresh")){if(!busy)void refresh();return}
-  if(target.hasAttribute("data-cancel")){editing=null;form=blank();error="";render();return}
-  if(target.hasAttribute("data-send")){void send();return}
-  if(target.hasAttribute("data-pick")){
-   const side=target.dataset.pick;
-   picker.open(side,p=>{form[side]=p.jp;form[side+"No"]=p.no;render()});return;
-  }
-  if(target.hasAttribute("data-edit")){
-   const row=rows.find(v=>String(v.id)===target.dataset.edit);
-   if(!row)return;
-   editing=row;
-   form={a:row.a,b:row.b,aNo:row.a_no||"",bNo:row.b_no||"",
-    common:row.common,difference:row.difference,level:row.level};
-   error="";notice="修正できるかは送信時にサーバーが判定します。";render();host.scrollIntoView({behavior:"auto",block:"start"});
-  }
+ function draw(){host.innerHTML=creationScreen()}
+ function rememberForm(){draftCommon=host.querySelector("#zim-note")?.value||"";draftDifference=host.querySelector("#zim-difference")?.value||"";draftLevel=host.querySelector("#zim-level")?.value||""}
+ async function save(){if(busy)return;rememberForm();if(!chosen[0]||!chosen[1]||!draftCommon.trim()||!draftDifference.trim()||!draftLevel){error="全必須項目を入力してください";draw();return}busy=true;error="";message="";draw();try{await gateway.request("POST",{action:"submit",topic:{a:chosen[0].jp,b:chosen[1].jp,aNo:chosen[0].no,bNo:chosen[1].no,common:draftCommon,difference:draftDifference,level:draftLevel}});chosen=[null,null];draftCommon="";draftDifference="";draftLevel="";message="投稿を受け付けました。"}catch(e){error=e.message||"投稿失敗"}busy=false;if(!destroyed)draw()}
+ function renderChoices(){
+  const choices=all.filter(x=>!term||x.jp.includes(term)||(x.en||"").toLowerCase().includes(term.toLowerCase())||x.no.includes(term)).slice(0,200);
+  const list=dialog.querySelector(".zim-list");
+  if(list)list.innerHTML=choices.map(x=>'<button type="button" data-id="'+clean(x.no)+'">'+clean(x.jp)+'<small>No.'+clean(x.no)+' / Gen '+clean(x.gen)+' / '+clean(x.en)+'</small></button>').join("")||'<p>候補がありません</p>';
  }
- host.addEventListener("click",onClick);
- host.addEventListener("input",onInput);
- function destroy(){destroyed=true;host.removeEventListener("click",onClick);host.removeEventListener("input",onInput);picker.destroy();style.remove()}
- render();void refresh();return destroy;
+ function showPicker(){
+  dialog.innerHTML='<div class="zim-top"><b>ポケモン'+(which?"B":"A")+'を選択</b> <button type="button" data-close class="zim-act alt">閉じる</button>'+
+   '<input class="zim-input" aria-label="名前検索" placeholder="名前・図鑑番号" autocomplete="off" value="'+clean(term)+'">'+
+   '<button type="button" data-search class="zim-act">🔎 検索する</button></div>'+
+   '<div class="zim-tabs">'+Array.from({length:9},(_,i)=>'<button data-gen="'+(i+1)+'" aria-selected="'+(gen===i+1)+'">Gen '+(i+1)+'</button>').join("")+'</div>'+
+   '<div class="zim-list"></div>';renderChoices();
+ }
+ async function getGen(n){
+  if(genCache.has(n))return genCache.get(n);
+  const r=await fetch(URL_ROOT+"gen"+n+".json");if(!r.ok)throw Error("Generation "+n+" unavailable");
+  const v=await r.json();if(!Array.isArray(v))throw Error("Invalid list");
+  const rows=v.filter(x=>x&&typeof x.jp==="string"&&typeof x.no==="string");genCache.set(n,rows);return rows;
+ }
+ async function changeGen(n){
+  gen=n;searchMode=false;term="";const search=dialog.querySelector(".zim-top input");if(search){search.value="";search.blur()}
+  all=[];const requestId=++loadId;
+  dialog.querySelectorAll("[data-gen]").forEach(b=>b.setAttribute("aria-selected",String(Number(b.dataset.gen)===n)));
+  renderChoices();
+  try{const v=await getGen(n);if(!destroyed&&requestId===loadId){all=v;renderChoices()}}
+  catch{if(!destroyed&&requestId===loadId)dialog.querySelector(".zim-list").textContent="一覧を取得できませんでした。"}
+ }
+ async function searchAll(){
+  const search=dialog.querySelector(".zim-top input");const value=(search?.value||"").trim();search?.blur();
+  if(!value){await changeGen(gen);return}
+  const requestId=++loadId;term=value;searchMode=true;all=[];
+  dialog.querySelectorAll("[data-gen]").forEach(b=>b.setAttribute("aria-selected","false"));
+  const list=dialog.querySelector(".zim-list");if(list)list.textContent="全世代を検索中…";
+  const results=await Promise.allSettled(Array.from({length:9},(_,i)=>getGen(i+1)));
+  if(destroyed||requestId!==loadId)return;
+  all=results.filter(x=>x.status==="fulfilled").flatMap(x=>x.value);
+  if(results.every(x=>x.status==="rejected")){if(list)list.textContent="一覧を取得できませんでした。";return}
+  const first=all.find(x=>x.jp.includes(value)||(x.en||"").toLowerCase().includes(value.toLowerCase())||x.no.includes(value));
+  if(first){gen=Number(first.gen)||gen}
+  dialog.querySelectorAll("[data-gen]").forEach(b=>b.setAttribute("aria-selected",String(!!first&&Number(b.dataset.gen)===gen)));
+  renderChoices();
+ }
+ const onClick=e=>{if(e.target.closest("[data-back],[data-catalog-view=book]")){destroy();onBack();return}if(busy)return;const c=e.target.closest("[data-choose]");if(c){rememberForm();which=Number(c.dataset.choose);term="";showPicker();dialog.showModal();void changeGen(gen);return}if(e.target.closest("[data-save]"))void save()};
+ const onDialog=e=>{
+  if(e.target.closest("[data-close]")){dialog.close();return}
+  if(e.target.closest("[data-search]")){void searchAll();return}
+  const g=e.target.closest("[data-gen]");if(g){void changeGen(Number(g.dataset.gen));return}
+  const pick=e.target.closest("[data-id]");
+  if(pick){const x=all.find(p=>p.no===pick.dataset.id);
+   if(x){chosen[which]=x;gen=Number(x.gen)||gen;dialog.close();draw()}return}
+ };
+ const onKey=e=>{if(e.target.matches(".zim-top input")&&e.key==="Enter"&&!e.isComposing){e.preventDefault();void searchAll()}};
+ host.addEventListener("click",onClick);dialog.addEventListener("click",onDialog);dialog.addEventListener("keydown",onKey);
+ function destroy(){destroyed=true;host.removeEventListener("click",onClick);dialog.close();dialog.remove();style.remove()}
+ draw();return destroy;
 }
