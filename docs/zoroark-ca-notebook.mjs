@@ -1,7 +1,7 @@
 const URL_ROOT="https://raw.githubusercontent.com/Kaityo1221/Global-EN-Trainer/main/data/";
 const clean=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const levelOptions=[["","未設定"],["easy","初級"],["normal","中級"],["hard","上級"]];
-export function mountCANotebook({host,gateway,onBack}){
+export function mountCANotebook({host,gateway,onBack,adminCreate=false}){
  const style=document.createElement("style");
  style.textContent=".zim{max-width:700px;margin:auto}.zim-pair{display:grid;grid-template-columns:1fr 24px 1fr;gap:8px;align-items:center;margin:12px 0}.zim-poke{min-width:0;min-height:96px;border:2px solid #bef264;border-radius:18px;background:#f7fee7;font-size:clamp(18px,4vw,26px);font-weight:900;color:#365314;overflow-wrap:anywhere}.zim-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.zim-tabs button{border:1px solid #bef264;border-radius:12px;background:#f7fee7;color:#365314;padding:10px 13px;font:inherit;font-weight:800}.zim-tabs button[aria-pressed=true],.zim-tabs button[aria-selected=true]{background:#a3e635}.zim-input{font:inherit;width:100%;min-width:0;box-sizing:border-box;border:1px solid #bef264;border-radius:11px;padding:11px;color:#1f2937;background:#fff;font-size:16px}.zim-note{min-height:90px;resize:vertical}.zim-label{display:block;margin:14px 0 6px;font-weight:850;color:#365314}.zim-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.zim-act{border:0;border-radius:12px;padding:11px 14px;background:#84cc16;color:#365314;font:inherit;font-weight:900}.zim-act.alt{border:1px solid #bef264;background:#f7fee7}.zim-act.danger{background:#fee2e2;color:#7f1d1d}.zim-msg{padding:12px;border:1px solid #fed7aa;border-radius:12px;background:#fffbeb;color:#854d0e;margin:12px 0}.zim-list-card{border:1px solid #d9f99d;border-radius:14px;margin:11px 0;padding:12px;overflow-wrap:anywhere}.zim-list-card summary{font-weight:850;cursor:pointer;font-size:17px}.zim-list-card summary:focus-visible,.zim-act:focus-visible,.zim-tabs button:focus-visible{outline:3px solid #365314;outline-offset:2px}.zim-meta{font-size:12px;color:#64748b;padding:6px 0}.zim-list-card p{margin:9px 0}.zim-dlg{border:0;border-radius:18px;width:min(94vw,640px);max-height:94dvh;padding:0}.zim-dlg::backdrop{background:#0f172a99}.zim-top{position:sticky;top:0;background:white;padding:15px}.zim-tabs button[aria-selected=true]{background:#a3e635}.zim-list{padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:50dvh;overflow-y:auto}.zim-list button{padding:12px 5px;border-radius:10px;border:1px solid #bef264;background:#f7fee7;color:#365314;font:inherit;font-weight:850}.zim-list small{display:block;color:#64748b;font-size:11px}.zim-search{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}.zim-search .zim-input{flex:1;min-width:165px}.zim-form{padding-top:4px}.zim-form label{display:block}.zim-count{font-weight:850;color:#365314}.zim-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.zim-form details{margin-top:10px}@media(max-width:420px){.zim-grid{grid-template-columns:1fr}.zim-search button{flex:0 0 auto}}";
  document.head.append(style);
@@ -10,7 +10,7 @@ export function mountCANotebook({host,gateway,onBack}){
  let chosen=[null,null],which=0,gen=1,all=[],term="",loadId=0,searchMode=false;
  let draftCommon="",draftDifference="",draftLevel="";
  const genCache=new Map();
- let busy=false;
+ let busy=false,pendingAdminEntry=null;
  function nav(){
   return '<div class="zim-tabs" role="group" aria-label="お題の操作モード">'+
    '<button data-catalog-view="create" aria-pressed="'+String(mode==="create")+'">✨ ネタを新しく作る</button>'+
@@ -28,7 +28,7 @@ export function mountCANotebook({host,gateway,onBack}){
   const editing=editIndex>=0;
   return '<main class="zim">'+header(editing?"メモを編集":"新しい組み合わせを作成")+
    '<section class="card section zim-form"><h2>'+(editing?"✏️ 自作メモを編集":"✨ ネタを新しく作る")+'</h2>'+
-   '<p class="muted small">会長へ投稿し、承認後にゲームへ反映されます。</p>'+
+   '<p class="muted small">'+(adminCreate?"登録後すぐに承認し、次回以降の出題候補に追加します。":"会長へ投稿し、承認後にゲームへ反映されます。")+'</p>'+
    '<div class="zim-pair">'+chosen.map((p,i)=>'<button type="button" class="zim-poke" data-choose="'+i+'"><small>ポケモン'+(i?"B":"A")+'</small>'+clean(p?.jp||"選択する")+'</button>').join('<b style="text-align:center">×</b>')+'</div>'+
    '<label class="zim-label" for="zim-note">似ている部分・共通点</label>'+
    '<textarea id="zim-note" class="zim-input zim-note" maxlength="500" placeholder="例：2匹とも尻尾が長い">'+clean(draftCommon)+'</textarea>'+
@@ -36,12 +36,12 @@ export function mountCANotebook({host,gateway,onBack}){
    '<textarea id="zim-difference" class="zim-input zim-note" maxlength="500" placeholder="例：タイプや進化のしかたが違う">'+clean(draftDifference)+'</textarea>'+
    '<label class="zim-label" for="zim-level">難易度</label>'+
    '<select id="zim-level" class="zim-input">'+levelOptions.map(([v,t])=>'<option value="'+v+'"'+(draftLevel===v?' selected':'')+'>'+t+'</option>').join("")+'</select>'+
-   '<div class="zim-actions"><button class="zim-act" data-save '+(busy?'disabled':'')+'>'+(editing?"編集を保存":"会長へ投稿")+'</button>'+
+   '<div class="zim-actions"><button class="zim-act" data-save '+(busy?'disabled':'')+'>'+(editing?"編集を保存":adminCreate?"登録して承認":"会長へ投稿")+'</button>'+
    '<button class="zim-act alt" data-catalog-view="book">ネタ帳に戻る</button></div>'+alerts()+'</section></main>';
  }
  function draw(){host.innerHTML=creationScreen()}
  function rememberForm(){draftCommon=host.querySelector("#zim-note")?.value||"";draftDifference=host.querySelector("#zim-difference")?.value||"";draftLevel=host.querySelector("#zim-level")?.value||""}
- async function save(){if(busy)return;rememberForm();if(!chosen[0]||!chosen[1]||!draftCommon.trim()||!draftDifference.trim()||!draftLevel){error="全必須項目を入力してください";draw();return}busy=true;error="";message="";draw();try{await gateway.request("POST",{action:"submit",topic:{a:chosen[0].jp,b:chosen[1].jp,aNo:chosen[0].no,bNo:chosen[1].no,common:draftCommon,difference:draftDifference,level:draftLevel}});chosen=[null,null];draftCommon="";draftDifference="";draftLevel="";message="投稿を受け付けました。"}catch(e){error=e.message||"投稿失敗"}busy=false;if(!destroyed)draw()}
+ async function save(){if(busy)return;rememberForm();if(!chosen[0]||!chosen[1]||!draftCommon.trim()||!draftDifference.trim()||!draftLevel){error="全必須項目を入力してください";draw();return}busy=true;error="";message="";draw();try{const submitted=pendingAdminEntry?{entry:pendingAdminEntry}:await gateway.request("POST",{action:"submit",topic:{a:chosen[0].jp,b:chosen[1].jp,aNo:chosen[0].no,bNo:chosen[1].no,common:draftCommon,difference:draftDifference,level:draftLevel}});if(adminCreate){const entry=submitted?.entry;if(!entry?.id||entry.status!=="pending"||!Number.isInteger(entry.edit_revision))throw Error("投稿結果を確認できません。お題管理で確認してください。");pendingAdminEntry=entry;const result=await gateway.request("POST",{action:"move-status",id:entry.id,expectedStatus:entry.status,expectedRevision:entry.edit_revision,targetStatus:"published",confirmPublish:true,confirmDelete:false});if(String(result?.entry?.id)!==String(entry.id)||result.entry.status!=="published")throw Error("承認結果を確認できません。お題管理で確認してください。");pendingAdminEntry=null;}chosen=[null,null];draftCommon="";draftDifference="";draftLevel="";message=adminCreate?"登録・承認しました。":"投稿を受け付けました。"}catch(e){error=pendingAdminEntry?"投稿済みですが承認を確認できません。再度登録ボタンを押すか、お題管理で確認してください。":e.message||"投稿失敗"}busy=false;if(!destroyed)draw()}
  function renderChoices(){
   const choices=all.filter(x=>!term||x.jp.includes(term)||(x.en||"").toLowerCase().includes(term.toLowerCase())||x.no.includes(term)).slice(0,200);
   const list=dialog.querySelector(".zim-list");
@@ -83,7 +83,7 @@ export function mountCANotebook({host,gateway,onBack}){
   dialog.querySelectorAll("[data-gen]").forEach(b=>b.setAttribute("aria-selected",String(!!first&&Number(b.dataset.gen)===gen)));
   renderChoices();
  }
- const onClick=e=>{if(e.target.closest("[data-back],[data-catalog-view=book]")){destroy();onBack();return}if(busy)return;const c=e.target.closest("[data-choose]");if(c){rememberForm();which=Number(c.dataset.choose);term="";showPicker();dialog.showModal();void changeGen(gen);return}if(e.target.closest("[data-save]"))void save()};
+ const onClick=e=>{if(e.target.closest("[data-back],[data-catalog-view=book]")){destroy();onBack();return}if(busy)return;if(pendingAdminEntry){if(e.target.closest("[data-save]"))void save();return}const c=e.target.closest("[data-choose]");if(c){rememberForm();which=Number(c.dataset.choose);term="";showPicker();dialog.showModal();void changeGen(gen);return}if(e.target.closest("[data-save]"))void save()};
  const onDialog=e=>{
   if(e.target.closest("[data-close]")){dialog.close();return}
   if(e.target.closest("[data-search]")){void searchAll();return}
