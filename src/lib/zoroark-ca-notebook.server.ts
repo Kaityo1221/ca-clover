@@ -26,9 +26,9 @@ export function notebookConfig(){
  if((prod?!prodAuthorized():!isIsolatedExecution()) ||
    process.env.ZOROARK_NOTEBOOK_API_ENABLED!=="true")
   throw new NotebookHttpError(503,"notebook_api_disabled");
- const url=(prod?process.env.ZOROARK_NOTEBOOK_PRODUCTION_SUPABASE_URL:
+ const url=(prod?process.env.NEXT_PUBLIC_SUPABASE_URL:
                     process.env.ZOROARK_NOTEBOOK_ISOLATED_SUPABASE_URL)?.trim();
- const key=(prod?process.env.ZOROARK_NOTEBOOK_PRODUCTION_PUBLISHABLE_KEY:
+ const key=(prod?process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:
                     process.env.ZOROARK_NOTEBOOK_ISOLATED_PUBLISHABLE_KEY)?.trim();
  if(!url||!key||!(CLOUD_URL.test(url)||(localStackAllowed()&&LOCAL_URL.test(url))))
   throw new NotebookHttpError(503,"notebook_auth_unconfigured");
