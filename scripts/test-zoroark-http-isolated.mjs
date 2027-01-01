@@ -61,6 +61,11 @@ const fakeSupabase = http.createServer((req, res) => {
     });
     return asJson(res, 200, { role: roles.get(token) });
   }
+  if (url.pathname === "/rest/v1/zoroark_topic_candidates") {
+    if (!["ca","admin"].includes(roles.get(token))) { state.wrongAuthorization++; return asJson(res,403,{}); }
+    if (url.searchParams.get("status") !== "eq.published") state.queryMismatch++;
+    return asJson(res,200,[{id:9876,a:"テストA",b:"テストB",aNo:"",bNo:"",common:"共通",difference:"違い",level:"easy",status:"published",version:1}]);
+  }
   asJson(res, 404, { error: "unexpected mock endpoint" });
 });
 
@@ -92,6 +97,13 @@ try {
       ...process.env,
       NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:" + fakePort,
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: PUBLIC_KEY,
+      ZOROARK_CATALOG_LOCAL_TEST: "true",
+      ZOROARK_NOTEBOOK_LOCAL_STACK_ENABLED: "true",
+      ZOROARK_NOTEBOOK_API_ENABLED: "true",
+      ZOROARK_CATALOG_RUNTIME_ENABLED: "true",
+      ZOROARK_NOTEBOOK_ISOLATED_SUPABASE_URL: "http://127.0.0.1:" + fakePort,
+      ZOROARK_NOTEBOOK_ISOLATED_PUBLISHABLE_KEY: PUBLIC_KEY,
+      VERCEL_ENV: "",
       SUPABASE_SERVICE_ROLE_KEY: "",
       NEXT_TELEMETRY_DISABLED: "1",
     }});
@@ -140,6 +152,7 @@ try {
       assert.equal(round.prompts.filter(p => p === round.majority).length, 5, title + " majority");
       assert.ok(round.wolf >= 0 && round.wolf < 6);
       assert.equal(round.pair.level, "easy");
+      assert.equal(round.pair.id, "x9876", "DB-only pair");
     }
     console.log("ZOROARK_HTTP", title, "PASS");
   }
