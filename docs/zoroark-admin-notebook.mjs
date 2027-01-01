@@ -1,12 +1,12 @@
 import {makePokemonPickerV8} from "./zoroark-pokemon-picker-v8.mjs";
 // Admin-controlled shared notebook. Never reads tokens or local iPhone drafts.
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const statuses={pending:"審査待ち",approved:"採用候補",published:"📣 公開済み",retired:"旧停止中",rejected:"非採用",deleted:"削除済み"};
+const statuses={pending:"審査待ち",approved:"採用候補",published:"📣 公開済み",retired:"旧停止中",rejected:"却下済み",deleted:"削除済み"};
 const levels={easy:"初級",normal:"中級",hard:"上級"};
-const TARGETS=["published","rejected"];
+const TARGETS=["published","rejected","deleted"];
 const destinations={
  pending:"審査待ちへ",approved:"✅ 採用候補へ",published:"✅ 承認して出題へ",
- rejected:"却下",deleted:"🗑 削除済みへ"
+ rejected:"却下",deleted:"🗑 削除"
 };
 export function mountAdminNotebook({host,gateway,onBack}){
  if(!host||typeof gateway?.request!=="function")throw Error("ADMIN notebook gateway required");
@@ -17,7 +17,7 @@ export function mountAdminNotebook({host,gateway,onBack}){
  document.head.append(style);
  const fields=["a","b","aNo","bNo","common","difference","level"];
  function entryView(x){
-  const acts=x.status==="pending"||x.status==="approved"?TARGETS:[];
+  const acts=["pending","approved"].includes(x.status)?["published","rejected"]:x.status==="rejected"?["published","deleted"]:x.status==="published"?["deleted"]:[];
   const active=info?.runtimeEnabled===true&&x.status==="published"&&info.liveIds?.includes(x.id);
   return '<article><h3>#'+esc(x.id)+' · '+esc(x.a)+' × '+esc(x.b)+'</h3>'+
    '<p class="meta">投稿者ID：'+esc(x.submitted_by)+'　難易度：'+esc(levels[x.level]||"")+
@@ -65,16 +65,16 @@ export function mountAdminNotebook({host,gateway,onBack}){
   try{
    const response=await gateway.request("GET",null,"all");
    if(!Array.isArray(response?.entries))throw Error("一覧の形式が不正です");
-   rows=response.entries;info=response;error="";
+   rows=response.entries.filter(x=>x.status!=="deleted");info=response;error="";
   }catch(e){error="サーバー照合に失敗："+(e.message||"通信エラー");info=null}
   loading=false;render();
  }
  async function decide(action,id,target){
   if(busy)return;
   const row=rows.find(x=>String(x.id)===String(id));
-  if(!row||action!=="move-status"||!TARGETS.includes(target)||!["pending","approved"].includes(row.status))return;
+  if(!row||action!=="move-status"||!TARGETS.includes(target)||!["pending","approved","rejected","published"].includes(row.status))return;
   const note=target==="published"?"新しいゲームの出題候補として公開します。":
-   target==="deleted"?"削除済みに保管します。データは復元できます。":"投稿内容を変えず分類を移します。";
+   target==="deleted"?"ネタ帳と出題対象から削除します。":"投稿内容を変えず分類を移します。";
   if(!window.confirm("「"+row.a+" × "+row.b+"」\n"+(statuses[row.status]||"旧状態")+" → "+statuses[target]+"\n"+note))return;
   busy=true;error="";message="";render();
   try{
@@ -83,7 +83,7 @@ export function mountAdminNotebook({host,gateway,onBack}){
     confirmPublish:target==="published",confirmDelete:target==="deleted"});
    if(!result?.entry||result.entry.id!==row.id||result.entry.status!==target)
     throw Error("サーバーが移動結果を確認できませんでした");
-   message=target==="published"?(result.liveInGame?"承認しました。出題候補に追加されました。":"承認しました。出題連携は未有効です。"):"却下しました。";
+   message=target==="published"?(result.liveInGame?"承認しました。出題候補に追加されました。":"承認しました。出題連携は未有効です。"):target==="deleted"?"削除しました。":"却下しました。";
    await refresh();
   }catch(e){error="審査操作が完了していません："+(e.message||"通信エラー");info=null}
   busy=false;render();
