@@ -2,7 +2,7 @@ import {NextRequest,NextResponse} from "next/server";
 import {PAIRS} from "@/lib/zoroark-catalog.server";
 import {isExistingCatalogPair,topicPairKey,validateTopicCandidate} from "@/lib/zoroark-catalog-review";
 import {allowNotebookOrigin,authorizeNotebook,NotebookHttpError} from "@/lib/zoroark-ca-notebook.server";
-import {catalogRuntimeEnabled,catalogPublishEnabled} from "@/lib/zoroark-catalog-management.server";
+import {catalogRuntimeEnabled} from "@/lib/zoroark-catalog-management.server";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -64,7 +64,7 @@ export async function GET(req:NextRequest){
   const official=isAdmin?PAIRS.filter(p=>!deleted?.data?.some(x=>x.id===p.id)):[];
   const catalogVersion=isAdmin?Math.max(0,...entries.map(x=>Number(x.version)||0)):0;
   return answer(req,{entries,official,catalogVersion,baseCount:isAdmin?official.length:PAIRS.length,
-   runtimeEnabled,publishEnabled:isAdmin&&catalogPublishEnabled(),
+   runtimeEnabled,publishEnabled:isAdmin&&catalogRuntimeEnabled(),
    liveIds:runtimeEnabled?entries.filter(x=>x.status==="published").map(x=>x.id):[]});
  }catch(e){return errorAnswer(req,e)}
 }
@@ -111,7 +111,7 @@ export async function POST(req:NextRequest){
    return answer(req,{error:"invalid_transition"},400);
   if(input.targetStatus==="published"){
    if(input.confirmPublish!==true)return answer(req,{error:"publish_confirmation_required"},400);
-   if(!catalogPublishEnabled())return answer(req,{error:"publishing_disabled"},403);
+   if(!catalogRuntimeEnabled())return answer(req,{error:"publishing_disabled"},403);
   }
   if(input.targetStatus==="deleted"&&input.confirmDelete!==true)
    return answer(req,{error:"delete_confirmation_required"},400);
