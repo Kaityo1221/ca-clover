@@ -15,10 +15,10 @@ window.fetch=function(input,init){
 const open=XMLHttpRequest.prototype.open;
 XMLHttpRequest.prototype.open=function(...args){if(guarded)throw Error("閲覧モード：XHR禁止");return open.apply(this,args)};
 function clear(){try{sessionStorage.removeItem(key)}catch{}saved=null;active=false;guarded=false;url.searchParams.delete("view");history.replaceState(null,"",url.pathname+url.search+location.hash);document.getElementById("ca-view-overlay")?.remove()}
-function exit(){clear();location.replace("./admin.html")}
+function exit(){try{sessionStorage.removeItem(key)}catch{}location.replace("./admin.html")}
 function apply(uid,role){
  if(!guarded)return false;
- if(role!=="admin"||!uid||(saved&&saved!==uid)){clear();return false}
+ if(role!=="admin"||!uid||(saved&&saved!==uid)){try{sessionStorage.removeItem(key)}catch{}location.replace("./");return false}
  try{sessionStorage.setItem(key,uid)}catch{}saved=uid;active=true;
  if(!document.getElementById("ca-view-overlay")){
  const el=document.createElement("div");el.id="ca-view-overlay";el.innerHTML='<div aria-hidden="true" style="position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;z-index:2147483646"><span style="font-size:clamp(42px,12vw,110px);font-weight:900;color:rgba(80,80,80,.15);transform:rotate(-25deg)">一般画面</span></div><button type="button" style="position:fixed;right:12px;bottom:18px;z-index:2147483647;padding:12px;border:1px solid #64748b;border-radius:12px;background:white;color:#334155;font-weight:bold">閲覧終了</button>';document.body.append(el);el.querySelector("button").onclick=exit;
