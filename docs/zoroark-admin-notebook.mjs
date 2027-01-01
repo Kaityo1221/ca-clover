@@ -8,7 +8,7 @@ const destinations={
  pending:"審査待ちへ",approved:"✅ 採用候補へ",published:"✅ 承認して出題へ",
  rejected:"却下",deleted:"🗑 削除"
 };
-export function mountAdminNotebook({host,gateway,onBack}){
+export function mountAdminNotebook({host,gateway,onBack,onCreate}){
  if(!host||typeof gateway?.request!=="function")throw Error("ADMIN notebook gateway required");
  let destroyed=false,rows=[],busy=false,loading=true,filter="pending",query="",error="",message="",info=null,editing=null,editForm=null;
  const picker=makePokemonPickerV8();
@@ -35,7 +35,7 @@ export function mountAdminNotebook({host,gateway,onBack}){
   const visible=rows.filter(x=>(filter==="all"||(filter==="pending"?["pending","approved"].includes(x.status):x.status===filter))&&
    (!query||[x.a,x.b,x.common,x.difference,x.submitted_by].some(t=>String(t||"").toLowerCase().includes(query.toLowerCase()))));
   host.innerHTML='<section class="zad">'+
-   '<section class="card"><div class="actions"><button data-back>← 戻る</button><button data-refresh '+(busy?'disabled':'')+'>🔄 サーバーと照合</button></div>'+
+   '<section class="card"><div class="actions"><button data-back>← 戻る</button><button data-refresh '+(busy?'disabled':'')+'>🔄 サーバーと照合</button><button data-create '+(busy?'disabled':'')+'>＋ 新しいお題を作る</button></div>'+
    '<h1>📚 会長のお題管理</h1><p>承認したお題は次回以降のゲームの出題候補に追加されます。</p>'+
    (info?'<p class="meta">登録お題 '+esc(rows.length)+'件 · 公開版 '+esc(info.catalogVersion)+
     ' · 実ゲーム読み取り '+(info.runtimeEnabled?"ON（候補）":"OFF")+
@@ -120,6 +120,7 @@ export function mountAdminNotebook({host,gateway,onBack}){
  function onClick(e){
   const target=e.target.closest("button");if(!target)return;
   if(target.hasAttribute("data-back")){destroy();onBack();return}
+  if(target.hasAttribute("data-create")){if(!busy&&typeof onCreate==="function"){destroy();onCreate()}return}
   if(target.hasAttribute("data-refresh")){if(!busy)void refresh();return}
   if(target.hasAttribute("data-filter")){filter=target.dataset.filter;render();return}
   if(target.hasAttribute("data-cancel")){editing=null;editForm=null;render();return}
