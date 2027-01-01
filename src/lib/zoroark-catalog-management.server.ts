@@ -1,7 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Pair } from "./zoroark-game";
-import { PAIRS } from "./zoroark-catalog.server";
 import {notebookConfig} from "./zoroark-ca-notebook.server";
 import { publishedTopicToPair, topicPairKey } from "./zoroark-catalog-review";
 
@@ -29,14 +28,13 @@ export const catalogRuntimeEnabled=()=>activeScope()&&
 export async function runtimePublishedPairs(client:SupabaseClient):Promise<Pair[]> {
  const {data,error}=await client.from("zoroark_topic_candidates")
   .select("id,a,b,aNo:a_no,bNo:b_no,common,difference,level,status,version")
-  .eq("status","published").order("id",{ascending:true}).limit(500);
+  .eq("status","published").order("id",{ascending:true}).limit(10000);
  if(error||!Array.isArray(data))throw new Error("Published topic catalog unavailable");
- const originalKeys=new Set(PAIRS.map(x=>topicPairKey(x.a,x.b)));
  const keys=new Set<string>();
  return data.map((row:unknown)=>{
   const pair=publishedTopicToPair(row);
   const key=topicPairKey(pair.a,pair.b);
-  if(originalKeys.has(key)||keys.has(key))throw new Error("Catalog duplication detected");
+  if(keys.has(key))throw new Error("Catalog duplication detected");
   keys.add(key);return pair;
  });
 }
