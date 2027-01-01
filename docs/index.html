@@ -336,7 +336,8 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       return;
     }
     const items=[]; // The top-left Clover is the My Community home action.
-    if(profile?.role==="admin")items.push(["zoroark-review","📨 投稿の審査"],["zoroark-ideas","🦊 お題管理"]);
+    if(profile?.role==="admin")items.push(["zoroark-ideas","🦊 お題管理"]); 
+    if(profile?.role==="admin")items.push(["zoroark-review","📨 投稿の審査"]);
     nav.innerHTML=items.map(function(x){
       return '<button data-go="'+x[0]+'" class="'+(route()===x[0]?"on":"")+'">'+x[1]+'</button>'
     }).join("")+(profile&&profile.role==="admin"?'<a href="./admin.html?v=20260921-1815" style="border:0;border-radius:999px;padding:9px 13px;background:#ede9fe;color:#6d28d9;font-weight:900;text-decoration:none">管理画面</a>':"");
@@ -981,7 +982,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       app.innerHTML='<section class="card"><h2>🦊 ゲームの準備中…</h2></section>';
       const host=app;
       try{
-        const module=await import("./zoroark-local.mjs?v=lite-v1");
+        const module=await import("./zoroark-local.mjs?v=20261116-round-error-retry1-lite-v1");
         if(token!==renderToken||!host.isConnected)return;
         zoroarkLeave=module.mountZoroark({host,gateway:zoroarkGateway,onBack:function(){go("my")},onNotebook:function(){go(profile.role==="admin"?"zoroark-review":"zoroark-submit")}});
       }catch(_err){if(token===renderToken)app.innerHTML='<section class="card"><h2>ゲームを起動できません</h2><p>画面を再読み込みしてください。</p><button class="btn section" id="gameBack">戻る</button></section>';const b=document.getElementById("gameBack");if(b)b.onclick=function(){go("my")}}
