@@ -59,8 +59,11 @@ export async function GET(req:NextRequest){
   const entries=scope==="all"?data.filter(x=>x.status!=="deleted"):data.map(privateView);
   const isAdmin=scope==="all";
   const runtimeEnabled=isAdmin&&catalogRuntimeEnabled();
+  const deleted=isAdmin?await auth.client.from("zoroark_lite_deleted_builtin").select("id"):null;
+  if(deleted?.error)return answer(req,{error:"builtin_list_unavailable"},503);
+  const official=isAdmin?PAIRS.filter(p=>!deleted?.data?.some(x=>x.id===p.id)):[];
   const catalogVersion=isAdmin?Math.max(0,...entries.map(x=>Number(x.version)||0)):0;
-  return answer(req,{entries,catalogVersion,baseCount:PAIRS.length,
+  return answer(req,{entries,official,catalogVersion,baseCount:isAdmin?official.length:PAIRS.length,
    runtimeEnabled,publishEnabled:isAdmin&&catalogPublishEnabled(),
    liveIds:runtimeEnabled?entries.filter(x=>x.status==="published").map(x=>x.id):[]});
  }catch(e){return errorAnswer(req,e)}
@@ -91,6 +94,12 @@ export async function POST(req:NextRequest){
     return answer(req,{entry:auth.role==="admin"?data:privateView(data),liveInGame:false},201);
   }
   if(auth.role!=="admin")return answer(req,{error:"admin_only"},403);
+  if(action==="delete-builtin"){
+   if(input.confirmDelete!==true||!PAIRS.some(p=>p.id===input.id))return answer(req,{error:"invalid_delete"},400);
+   const {error}=await auth.client.from("zoroark_lite_deleted_builtin").insert({id:input.id});
+   const failed=rpcError(req,error,"delete");if(failed)return failed;
+   return answer(req,{deletedId:input.id});
+  }
   // V8 CAS-only transitions. Never silently fall back to legacy decide RPC.
   if(action!=="move-status")return answer(req,{error:"invalid_action"},400);
   if(!validId(input.id)||!validRevision(input.expectedRevision)||
