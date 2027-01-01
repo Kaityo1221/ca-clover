@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createZoroarkRound, chooseZoroarkPair } from "@/lib/zoroark-catalog.server";
 import { allowedZoroarkOrigin, allowedZoroarkRole, validateRoundRequest } from "@/lib/zoroark-api-policy";
 
+import { catalogRuntimeEnabled, runtimePublishedPairs } from "@/lib/zoroark-catalog-management.server";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -79,7 +81,8 @@ export async function POST(request: NextRequest) {
     const input = validateRoundRequest(body);
     if (!input) return response(request,{error:"人数または難易度が不正です。"},400);
 
-    const pair = chooseZoroarkPair(input.difficulty,input.recent);
+    const additional = catalogRuntimeEnabled() ? await runtimePublishedPairs(supabase).catch(()=>[]) : [];
+    const pair = chooseZoroarkPair(input.difficulty,input.recent,undefined,additional);
     const round = createZoroarkRound(input.count,pair);
     return response(request,{round},200);
   } catch {
