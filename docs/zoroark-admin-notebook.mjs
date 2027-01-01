@@ -17,8 +17,8 @@ export function mountAdminNotebook({host,gateway,onBack}){
  document.head.append(style);
  const fields=["a","b","aNo","bNo","common","difference","level"];
  function entryView(x){
-  const acts=["pending","approved"].includes(x.status)?["published","rejected"]:x.status==="rejected"?["published","deleted"]:x.status==="published"?["deleted"]:[];
-  const active=x.builtin||info?.runtimeEnabled===true&&x.status==="published"&&info.liveIds?.includes(x.id);
+  const acts=["pending","approved"].includes(x.status)?["published","rejected","deleted"]:x.status==="rejected"?["published","deleted"]:x.status==="published"?["deleted"]:[];
+  const active=info?.runtimeEnabled===true&&x.status==="published"&&info.liveIds?.includes(x.id);
   return '<article><h3>#'+esc(x.id)+' · '+esc(x.a)+' × '+esc(x.b)+'</h3>'+
    '<p class="meta">投稿者ID：'+esc(x.submitted_by)+'　難易度：'+esc(levels[x.level]||"")+
    '　審査：'+esc(statuses[x.status]||"不明")+'</p>'+
@@ -37,7 +37,7 @@ export function mountAdminNotebook({host,gateway,onBack}){
   host.innerHTML='<section class="zad">'+
    '<section class="card"><div class="actions"><button data-back>← 戻る</button><button data-refresh '+(busy?'disabled':'')+'>🔄 サーバーと照合</button></div>'+
    '<h1>📚 会長のお題管理</h1><p>承認したお題は次回以降のゲームの出題候補に追加されます。</p>'+
-   (info?'<p class="meta">正式 '+esc(info.baseCount)+'組 · 追加お題 '+esc(rows.length)+'件 · 公開版 '+esc(info.catalogVersion)+
+   (info?'<p class="meta">登録お題 '+esc(rows.length)+'件 · 公開版 '+esc(info.catalogVersion)+
     ' · 実ゲーム読み取り '+(info.runtimeEnabled?"ON（候補）":"OFF")+
     ' · 公開操作 '+(info.publishEnabled?"許可":"停止")+'</p>':'')+
    (message?'<p class="msg" role="status">'+esc(message)+'</p>':'')+
@@ -65,24 +65,23 @@ export function mountAdminNotebook({host,gateway,onBack}){
   try{
    const response=await gateway.request("GET",null,"all");
    if(!Array.isArray(response?.entries))throw Error("一覧の形式が不正です");
-   rows=[...response.entries.filter(x=>x.status!=="deleted"),...(response.official||[]).map(x=>({...x,status:"published",builtin:true}))];info=response;error="";
+   rows=response.entries.filter(x=>x.status!=="deleted");info=response;error="";
   }catch(e){error="サーバー照合に失敗："+(e.message||"通信エラー");info=null}
   loading=false;render();
  }
  async function decide(action,id,target){
   if(busy)return;
   const row=rows.find(x=>String(x.id)===String(id));
-  if(row?.builtin){if(target!=="deleted"||!window.confirm("「"+row.a+" × "+row.b+"」をネタ帳と出題対象から削除しますか？"))return;busy=true;error="";render();try{const result=await gateway.request("POST",{action:"delete-builtin",id:row.id,confirmDelete:true});if(result?.deletedId!==row.id)throw Error("削除未確認");message="削除しました。";await refresh()}catch(e){error=e.message||"削除失敗"}busy=false;render();return}
   if(!row||action!=="move-status"||!TARGETS.includes(target)||!["pending","approved","rejected","published"].includes(row.status))return;
   const note=target==="published"?"新しいゲームの出題候補として公開します。":
-   target==="deleted"?"ネタ帳と出題対象から削除します。":"投稿内容を変えず分類を移します。";
+   target==="deleted"?"DBから完全削除します。元に戻せません。":"投稿内容を変えず分類を移します。";
   if(!window.confirm("「"+row.a+" × "+row.b+"」\n"+(statuses[row.status]||"旧状態")+" → "+statuses[target]+"\n"+note))return;
   busy=true;error="";message="";render();
   try{
    const result=await gateway.request("POST",{action:"move-status",id:row.id,
     expectedStatus:row.status,expectedRevision:row.edit_revision,targetStatus:target,
     confirmPublish:target==="published",confirmDelete:target==="deleted"});
-   if(!result?.entry||String(result.entry.id)!==String(row.id)||result.entry.status!==target)
+   if(target==="deleted"?String(result?.deletedId)!==String(row.id):(!result?.entry||String(result.entry.id)!==String(row.id)||result.entry.status!==target))
     throw Error("サーバーが移動結果を確認できませんでした");
    message=target==="published"?(result.liveInGame?"承認しました。出題候補に追加されました。":"承認しました。出題連携は未有効です。"):target==="deleted"?"削除しました。":"却下しました。";
    await refresh();
