@@ -91,10 +91,7 @@ export function mountZoroark({host,gateway,onBack,onNotebook}){
    action('会話に戻る',"closeQuestionOverlay",true)+'</div></div>';
  }
  function privatePrompt(){
-   const info=zoroarkRoleInfo(gameMode,player,round.wolf,mimikyuIndex);
-   if(!info)throw Error("役職を確認できませんでした");
-   return '<span>あなたの秘密のお題</span><strong>'+esc(round.prompts[player])+'</strong>'+
-     '<div class="zg-role-reveal"><span class="zg-role-title">🎭 あなたの役職</span><span class="zg-role-name">'+esc(info.icon)+' '+esc(info.name)+'</span><span class="zg-role-desc">'+esc(info.description)+'</span></div>';
+   return '<span>あなたのお題</span><strong class="zg-private-name" style="font-size:clamp(32px,9vw,56px);line-height:1.2;overflow-wrap:anywhere;margin:16px 0">'+esc(round.prompts[player])+'</strong><span style="font-size:14px">他の人にばれないように、自分だけで覚えてね！</span>';
  }
 
 
