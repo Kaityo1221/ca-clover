@@ -55,8 +55,9 @@ export function chooseZoroarkPair(
   choose: (max: number) => number = max => randomInt(max),
   additional: readonly Pair[] = [],
   excluded: readonly string[] = [],
+  dbOnly = false,
 ): Pair {
-  const matching = [...PAIRS, ...additional].filter(p => !excluded.includes(p.id) && (level === "all" || p.level === level));
+  const matching = [...(dbOnly ? [] : PAIRS), ...additional].filter(p => !excluded.includes(p.id) && (level === "all" || p.level === level));
   if (!matching.length) throw new Error("No catalog entries");
   const newPairs = matching.filter(p => !recent.includes(p.id));
   const pool = newPairs.length ? newPairs : matching;
