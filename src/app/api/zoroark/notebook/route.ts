@@ -56,7 +56,7 @@ export async function GET(req:NextRequest){
   const {data,error}=await auth.client.rpc(scope==="all"?
    "zoroark_topic_admin_list":"zoroark_topic_list_mine");
   if(error||!Array.isArray(data))return answer(req,{error:"list_unavailable"},503);
-  const entries=scope==="all"?data:data.map(privateView);
+  const entries=scope==="all"?data.filter(x=>x.status!=="deleted"):data.map(privateView);
   const isAdmin=scope==="all";
   const runtimeEnabled=isAdmin&&catalogRuntimeEnabled();
   const catalogVersion=isAdmin?Math.max(0,...entries.map(x=>Number(x.version)||0)):0;
@@ -94,9 +94,11 @@ export async function POST(req:NextRequest){
   // V8 CAS-only transitions. Never silently fall back to legacy decide RPC.
   if(action!=="move-status")return answer(req,{error:"invalid_action"},400);
   if(!validId(input.id)||!validRevision(input.expectedRevision)||
-     !allowedStatus(input.expectedStatus,["pending","approved"])||
-     !allowedStatus(input.targetStatus,["published","rejected"])||
-     input.expectedStatus===input.targetStatus)
+     !allowedStatus(input.expectedStatus,["pending","approved","rejected","published"])||
+     !allowedStatus(input.targetStatus,["published","rejected","deleted"])||
+     input.expectedStatus===input.targetStatus||
+     (input.expectedStatus==="published"&&input.targetStatus!=="deleted")||
+     (input.expectedStatus==="rejected"&&input.targetStatus==="rejected"))
    return answer(req,{error:"invalid_transition"},400);
   if(input.targetStatus==="published"){
    if(input.confirmPublish!==true)return answer(req,{error:"publish_confirmation_required"},400);
