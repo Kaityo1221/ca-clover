@@ -1,6 +1,5 @@
 import {NextRequest,NextResponse} from "next/server";
-import {PAIRS} from "@/lib/zoroark-catalog.server";
-import {isExistingCatalogPair,topicPairKey,validateTopicCandidate} from "@/lib/zoroark-catalog-review";
+import {topicPairKey,validateTopicCandidate} from "@/lib/zoroark-catalog-review";
 import {allowNotebookOrigin,authorizeNotebook,NotebookHttpError} from "@/lib/zoroark-ca-notebook.server";
 import {catalogRuntimeEnabled} from "@/lib/zoroark-catalog-management.server";
 
@@ -56,14 +55,11 @@ export async function GET(req:NextRequest){
   const {data,error}=await auth.client.rpc(scope==="all"?
    "zoroark_topic_admin_list":"zoroark_topic_list_mine");
   if(error||!Array.isArray(data))return answer(req,{error:"list_unavailable"},503);
-  const entries=scope==="all"?data.filter(x=>x.status!=="deleted"):data.map(privateView);
+  const entries=scope==="all"?data.filter(x=>x.status!=="deleted"):data.filter(x=>x.status!=="deleted").map(privateView);
   const isAdmin=scope==="all";
   const runtimeEnabled=isAdmin&&catalogRuntimeEnabled();
-  const deleted=isAdmin?await auth.client.from("zoroark_lite_deleted_builtin").select("id"):null;
-  if(deleted?.error)return answer(req,{error:"builtin_list_unavailable"},503);
-  const official=isAdmin?PAIRS.filter(p=>!deleted?.data?.some(x=>x.id===p.id)):[];
   const catalogVersion=isAdmin?Math.max(0,...entries.map(x=>Number(x.version)||0)):0;
-  return answer(req,{entries,official,catalogVersion,baseCount:isAdmin?official.length:PAIRS.length,
+  return answer(req,{entries,catalogVersion,baseCount:0,
    runtimeEnabled,publishEnabled:isAdmin&&catalogRuntimeEnabled(),
    liveIds:runtimeEnabled?entries.filter(x=>x.status==="published").map(x=>x.id):[]});
  }catch(e){return errorAnswer(req,e)}
@@ -84,8 +80,6 @@ export async function POST(req:NextRequest){
   if(action==="submit"){
    const topic=validateTopicCandidate(input.topic);
    if(!topic)return answer(req,{error:"invalid_topic"},400);
-   if(isExistingCatalogPair(topic,PAIRS))
-    return answer(req,{error:"already_official"},409);
    const safe={...topic,pair_key:topicPairKey(topic.a,topic.b)};
     const {data,error}=await auth.client.rpc("zoroark_topic_submit",{p_topic:safe});
     if(error)return answer(req,{error:error.code==="23505"?"duplicate_pair":
@@ -94,12 +88,6 @@ export async function POST(req:NextRequest){
     return answer(req,{entry:auth.role==="admin"?data:privateView(data),liveInGame:false},201);
   }
   if(auth.role!=="admin")return answer(req,{error:"admin_only"},403);
-  if(action==="delete-builtin"){
-   if(input.confirmDelete!==true||!PAIRS.some(p=>p.id===input.id))return answer(req,{error:"invalid_delete"},400);
-   const {error}=await auth.client.from("zoroark_lite_deleted_builtin").insert({id:input.id});
-   const failed=rpcError(req,error,"delete");if(failed)return failed;
-   return answer(req,{deletedId:input.id});
-  }
   // V8 CAS-only transitions. Never silently fall back to legacy decide RPC.
   if(action!=="move-status")return answer(req,{error:"invalid_action"},400);
   if(!validId(input.id)||!validRevision(input.expectedRevision)||
@@ -115,6 +103,12 @@ export async function POST(req:NextRequest){
   }
   if(input.targetStatus==="deleted"&&input.confirmDelete!==true)
    return answer(req,{error:"delete_confirmation_required"},400);
+  if(input.targetStatus==="deleted"){
+   const {data,error}=await auth.client.rpc("zoroark_lite_delete",{p_id:input.id,p_expected_status:input.expectedStatus,p_expected_revision:input.expectedRevision,p_confirm:true});
+   const failed=rpcError(req,error,"delete");if(failed)return failed;
+   if(Number(data)!==input.id)return answer(req,{error:"delete_unverified"},503);
+   return answer(req,{deletedId:input.id,liveInGame:false});
+  }
   const {data,error}=await auth.client.rpc("zoroark_topic_move_status",{
    p_id:input.id,p_target:input.targetStatus,
    p_expected_status:input.expectedStatus,p_expected_revision:input.expectedRevision,
