@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#84cc16">
   <title>CA Clover | GitHub Pages Mirror</title>
-  <script src="./ca-view-mode.js?v=1"></script>
+  <script src="./ca-view-mode.js?v=2"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="./auth-session-72h.js?v=20261122-v1"></script>
   <!-- CA profile-photo release: private Storage/RLS and photo RPC verified 2026-11-13. -->
   <script>window.CA_PROFILE_PHOTO_UPLOAD_ENABLED = true;</script>
-  <script src="./home-clover.js?v=20261226-reliability1" defer></script>
+  <script src="./home-clover.js?v=20270101-ca-view-v1" defer></script>
   <script src="./community-title-fit.js?v=20261010-bracket2" defer></script>
-<script src="./clover-garden.js?v=20261231-year-swipe-v2" defer></script>
+<script src="./clover-garden.js?v=20270101-ca-view-v1" defer></script>
   <!-- Reaction v2 Phase 1: reuse analytics, replace old visible panels with Community DNA -->
   <script src="./reach-reaction-r1.js?v=20261010-release1" defer></script>
   <script src="./reach-reaction-window12.js?v=20261010-release1" defer></script>
@@ -86,7 +86,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
   let sendaiMapLeave = null;
   const sendaiMapReady = import("./sendai-map.mjs?v=20261027-glow1").catch(function(){return null});
   // CARD_METRICS_IMPORT_BEGIN
-  const cardMetricsReady=import('./meetup-metrics.mjs?v=20261017-card1').catch(function(){return null});
+  const cardMetricsReady=import('./meetup-metrics.mjs?v=20270101-ca-view-v1').catch(function(){return null});
   // CARD_METRICS_IMPORT_END
   let session=null, profile=null, busy=false, flash=null, communityPeriod=90, meetupHistoryLimit=25, communityFeatureView="home", renderToken=0, zoroarkLeave=null, ideasLeave=null;
   // Restricted capability: only a CA-authorized game request crosses this page boundary.
@@ -131,7 +131,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
   const pbReady=import('./personal-best-entry.mjs').catch(()=>null);
   function clearPersonalBest(){pbGeneration++;personalBest?.clear();personalBest=null;}
   async function openPersonalBest(feature,community,valid,action,meetupId,root=document.body,recordRows=[]){
-    if(window.CAViewMode.active||!valid()||!["ca","admin"].includes(profile?.role)||!personalBestEnabled())return false;
+    if(window.CAViewMode.guarded||!valid()||!["ca","admin"].includes(profile?.role)||!personalBestEnabled())return false;
     const g=pbGeneration,uid=session?.user?.id,mod=await pbReady;
     if(!mod||g!==pbGeneration||!valid()||!uid)return false;
     personalBest?.clear();
@@ -324,7 +324,10 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     if(token!==renderToken||session?.user?.id!==uid)return false;
     if(result.error){profile=null;return false}
     profile=result.data||{role:"pending",niantic_id:null,email:session.user.email||null};
-    if(window.CAViewMode.apply(uid,profile.role))profile={...profile,role:"ca"};
+    if(window.CAViewMode.guarded){
+      if(!window.CAViewMode.apply(uid,profile.role)){profile=null;return false;}
+      profile={...profile,role:"ca"};
+    }
     return true;
   }
   function profileUnavailable(){
@@ -349,6 +352,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     }})
   }
   async function login(){
+    if(window.CAViewMode.guarded){window.CAViewMode.exit();return;}
     flash=null;
     const r=await client.auth.signInWithOAuth({provider:"google",options:{redirectTo:ROOT}});
     if(r.error)setFlash(r.error.message,"err");
@@ -512,7 +516,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       }
     }
     if(!isCurrent())return;
-    if(window.CAViewMode.active)refreshIntent=null;
+    if(window.CAViewMode.guarded)refreshIntent=null;
     if(refreshIntent===id){
       refreshIntent=null;
       try{
@@ -572,8 +576,8 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       historyLoaderPromise,
       readResult(upcomingQuery),
       readResult(client.from("community_ca_members").select("ca_member_id").eq("community_id",id)),
-      readResult(client.rpc("community_activity_summary",{p_community_id:id,p_days:period})),
-      readResult(client.rpc("community_activity_trend",{p_community_id:id,p_bucket:trendBucket,p_days:period})),
+      readResult(client.rpc("community_activity_summary",{p_community_id:id,p_days:period},window.CAViewMode.guarded?{get:true}:undefined)),
+      readResult(client.rpc("community_activity_trend",{p_community_id:id,p_bucket:trendBucket,p_days:period},window.CAViewMode.guarded?{get:true}:undefined)),
       readResult(memberSnapshotQuery),
       Promise.resolve(client.from("meetup_metric_snapshots").select("observed_at").eq("community_id",id).not("observed_at","is",null).order("observed_at",{ascending:false}).limit(1)).catch(function(error){return {data:null,error}})
     ]);
@@ -950,7 +954,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     // Full-roster card controls are scoped to each render; no legacy raffle panel remains.
     const token=++renderToken, renderRoute=route();
     header();
-    if(!session){if(token===renderToken)loginView();return}
+    if(!session){if(window.CAViewMode.guarded){window.CAViewMode.exit();return;}if(token===renderToken)loginView();return}
     if(!profile){
       const loaded=await loadProfile(token);
       if(token!==renderToken||route()!==renderRoute)return;

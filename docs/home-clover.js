@@ -2,7 +2,7 @@
   "use strict";
 
   const core=document.createElement("script");
-  core.src="./home-clover-core.js?v=20261226-reliability1";
+  core.src="./home-clover-core.js?v=20270101-ca-view-v1";
   core.async=false;
   document.head.appendChild(core);
 
@@ -67,7 +67,7 @@
   document.head.appendChild(reachOps);
 
   const minigames=document.createElement("script");
-  minigames.src="./community-minigames-placeholder.js?v=20261114-nav1";
+  minigames.src="./community-minigames-placeholder.js?v=20270101-ca-view-v1";
   minigames.async=false;
   document.head.appendChild(minigames);
 
