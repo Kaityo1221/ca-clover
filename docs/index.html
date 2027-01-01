@@ -336,7 +336,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       return;
     }
     const items=[]; // The top-left Clover is the My Community home action.
-    if(["ca","admin"].includes(profile?.role))items.push([profile.role==="admin"?"zoroark-review":"zoroark-submit","🦊 お題管理"]); 
+    if(["ca","admin"].includes(profile?.role))items.push([profile.role==="admin"?"zoroark-review":"zoroark-submit",profile.role==="admin"?"🦊 お題管理":"🦊 お題募集中！"]); 
     nav.innerHTML=items.map(function(x){
       return '<button data-go="'+x[0]+'" class="'+(route()===x[0]?"on":"")+'">'+x[1]+'</button>'
     }).join("")+(profile&&profile.role==="admin"?'<a href="./admin.html?v=20260921-1815" style="border:0;border-radius:999px;padding:9px 13px;background:#ede9fe;color:#6d28d9;font-weight:900;text-decoration:none">管理画面</a>':"");
@@ -955,14 +955,14 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     header();
     let v=route();
     if(v==="admin"&&profile.role!=="admin"){v="my";location.hash="my"}
-    if(v==="zoroark-submit"||v==="zoroark-review"){
-      const admin=v==="zoroark-review";
-      if(!["ca","admin"].includes(profile?.role)||(admin&&profile.role!=="admin")){app.innerHTML='<section class="card">権限がありません。</section>';return}
+    if(v==="zoroark-submit"||v==="zoroark-review"||v==="zoroark-admin-create"){
+      const admin=v==="zoroark-review",adminCreate=v==="zoroark-admin-create";
+      if(!["ca","admin"].includes(profile?.role)||((admin||adminCreate)&&profile.role!=="admin")){app.innerHTML='<section class="card">権限がありません。</section>';return}
       app.innerHTML='<section class="card">ネタ帳を読み込み中…</section>';
       try{
-        const mod=admin?await import("./zoroark-admin-notebook.mjs?v=lite-v1"):await import("./zoroark-ca-notebook.mjs?v=lite-v1");
+        const mod=admin?await import("./zoroark-admin-notebook.mjs?v=lite-v1-admin-create"):await import("./zoroark-ca-notebook.mjs?v=lite-v1-admin-create");
         if(token!==renderToken)return;
-        ideasLeave=(admin?mod.mountAdminNotebook:mod.mountCANotebook)({host:app,gateway:zoroarkLiteGateway,onBack:function(){go("mini-games")}});
+        ideasLeave=(admin?mod.mountAdminNotebook:mod.mountCANotebook)({host:app,gateway:zoroarkLiteGateway,adminCreate,onCreate:function(){go("zoroark-admin-create")},onBack:function(){go(adminCreate?"zoroark-review":"mini-games")}});
       }catch(e){if(token===renderToken)app.innerHTML='<section class="card">ネタ帳を読み込めませんでした。</section>';}
       return;
     }
