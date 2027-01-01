@@ -7,7 +7,9 @@ for(const [,inline] of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g
 assert.ok(html.includes('if(v==="zoroark-ideas")'));
 assert.ok(html.includes('if(profile?.role!=="admin")'));
 assert.ok(html.includes('ideasLeave()'));
-assert.ok(html.includes('if(profile?.role==="admin")items.push'));
+assert.ok(html.includes('if(["ca","admin"].includes(profile?.role))items.push([profile.role==="admin"?"zoroark-review":"zoroark-submit","🦊 お題管理"])'));
+assert.ok(!html.includes('📨 投稿の審査'));
+assert.ok(html.includes('(admin&&profile.role!=="admin")'));
 assert.ok(module.includes('if(role!=="admin")throw Error'));
 assert.ok(module.includes('data-gen'));
 assert.ok(module.includes('data-choose'));
