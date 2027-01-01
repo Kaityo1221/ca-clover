@@ -344,7 +344,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     }).join("")+(profile&&profile.role==="admin"?'<a href="./admin.html?v=20260921-1815" style="border:0;border-radius:999px;padding:9px 13px;background:#ede9fe;color:#6d28d9;font-weight:900;text-decoration:none">管理画面</a>':"");
     nav.querySelectorAll("[data-go]").forEach(function(b){b.onclick=function(){
       flash=null;
-      if(b.dataset.go==="stamp"){location.href="./stamp-rally.html?v=20261015-offset012";return}
+      if(b.dataset.go==="stamp"){if(window.CAViewMode.guarded)return;location.href="./stamp-rally.html?v=20261015-offset012";return}
       go(b.dataset.go)
     }})
   }
@@ -355,7 +355,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
   }
   async function logout(){
     clearPersonalBest();
-    window.CAViewMode.clear();
+    if(window.CAViewMode.guarded){window.CAViewMode.exit();return;}
     await client.auth.signOut(); session=null;profile=null;flash=null;location.hash="";render();
   }
   let refreshIntent=null;
@@ -366,7 +366,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       const previousUserId=session&&session.user?session.user.id:null;
       const nextSession=newSession||null;
       const nextUserId=nextSession&&nextSession.user?nextSession.user.id:null;
-      if(previousUserId!==nextUserId)window.CAViewMode.clear();
+      if(previousUserId!==nextUserId&&window.CAViewMode.guarded){window.CAViewMode.exit();return;}
       session=nextSession;
       if(event==="INITIAL_SESSION"&&previousUserId===nextUserId)return;
       if((event==="SIGNED_IN"||event==="TOKEN_REFRESHED")&&previousUserId&&previousUserId===nextUserId)return;
