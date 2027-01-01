@@ -51,7 +51,7 @@ assert.ok(moduleSource.includes('i!==value.wolf'),"Mimikyu never receives the wo
 assert.ok(moduleSource.includes('crypto.getRandomValues'),"additional role uses secure random source");
 assert.ok(moduleSource.includes('if(name==="backSettings")'),"player can return to unified settings");
 assert.ok(moduleSource.includes('typeof gateway.newRound!=="function"'),"CA auth remains mandatory without a dedicated GM");
-assert.ok(/zoroark-local\.mjs\?v=202611(?:15-always-role1|16-next-round-fix1|16-round-loading-fix1|16-round-error-retry1)/.test(index),"always-visible private role and next-round fix use cache-busted module");
+assert.ok(index.includes("zoroark-local.mjs?v=20270101-prompt-only"),"private prompt module cache refreshed");
 assert.ok(moduleSource.includes('phase==="card-private"'),"private question screen is present");
 assert.ok(moduleSource.includes('phase==="card-handoff"'),"private handoff mask is present");
 assert.ok(moduleSource.includes('questionHands=Array.from({length:count},()=>Array.from({length:5},drawQuestion))'),"each player gets five cards");
@@ -70,8 +70,8 @@ assert.ok(moduleSource.includes('if(document.hidden&&phase==="card-private")'),"
 assert.ok(moduleSource.includes('voteFinalists=result.candidates'),"Mimikyu runoff is retained");
 assert.ok(moduleSource.includes('visible?privatePrompt()'),"manual mode role reveal is retained");
 assert.ok(moduleSource.includes('(visible?privatePrompt()'),"private roles only render after a player opens the hidden topic");
-assert.ok(moduleSource.includes('役職は全員、自分のお題を開いたときに本人だけに表示します'),"private role disclosure is mandatory");
-assert.ok(moduleSource.includes('if(!info)throw Error("役職を確認できませんでした")'),"unknown role fails closed rather than silently hiding it");
+assert.ok(!moduleSource.includes('役職は表示せず、自分のお題だけを本人に表示します'),"unnecessary setup explanation removed");
+assert.ok(!moduleSource.match(/function privatePrompt\(\)\{[\s\S]*?\n \}/)?.[0].includes("zg-role-reveal"),"private prompt has no role box");
 assert.ok(moduleSource.includes('esc(round.prompts[player])'),"topic escaped before DOM");
 assert.ok(moduleSource.includes('return destroy;'),"timer and handlers cleanup");
 assert.ok(nav.includes("data-open-zoroark"),"existing game list card");
@@ -186,7 +186,7 @@ tap("face-to-face");
 assert.ok(fakeHost.innerHTML.includes("⚙️ ゲーム設定"),"face-to-face opens unified settings without another mode page");
 assert.ok(fakeHost.innerHTML.includes('id="zg-mimikyu" type="checkbox">'),"Mimikyu defaults off");
 assert.ok(!fakeHost.innerHTML.includes('zg-show-roles'),"setup has no role visibility checkbox");
-assert.ok(fakeHost.innerHTML.includes('役職は全員、自分のお題を開いたときに本人だけに表示します'),"mandatory role disclosure appears in setup");
+assert.ok(!fakeHost.innerHTML.includes('役職は表示せず、自分のお題だけを本人に表示します'),"unnecessary setup explanation absent");
 assert.ok(fakeHost.innerHTML.includes('value="180">3分'),"three-minute talk option exists");
 assert.ok(fakeHost.innerHTML.includes("おまかせ（42組）"),"all difficulty option available");
 tap("start");
@@ -262,11 +262,11 @@ await new Promise(resolve=>setImmediate(resolve));
 assert.ok(fakeHost.innerHTML.includes("CA主催者はプレイヤー1番"),"GM-less CA host is a real player");
 assert.ok(!fakeHost.innerHTML.includes("あなたの役職"),"private role is not visible until the player opens the prompt");
 tap("show");
-assert.ok(fakeHost.innerHTML.includes("あなたの役職")&&fakeHost.innerHTML.includes("👥 村人"),"player one sees their village role");
+assert.ok(fakeHost.innerHTML.includes("あなたのお題")&&fakeHost.innerHTML.includes("ガーディ")&&!fakeHost.innerHTML.includes("あなたの役職")&&fakeHost.innerHTML.includes("覚えた！"),"player one sees only their prompt");
 tap("next");
 assert.ok(!fakeHost.innerHTML.includes("あなたの役職"),"role is hidden again before next player receives the phone");
 tap("show");
-assert.ok(fakeHost.innerHTML.includes("あなたの役職")&&fakeHost.innerHTML.includes("🦊 ゾロアーク"),"Zoroark always knows their own role with Mimikyu disabled");
+assert.ok(fakeHost.innerHTML.includes("ロコン")&&!fakeHost.innerHTML.includes("あなたの役職")&&!fakeHost.innerHTML.includes("🦊 ゾロアーク"),"minority sees prompt without role");
 teardown();
 
 /* Shared-handset gameplay uses simultaneous pointing, not suspicion medals. */
