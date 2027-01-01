@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#84cc16">
   <title>CA Clover | GitHub Pages Mirror</title>
+  <script src="./ca-view-mode.js?v=1"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="./auth-session-72h.js?v=20261122-v1"></script>
   <!-- CA profile-photo release: private Storage/RLS and photo RPC verified 2026-11-13. -->
@@ -130,7 +131,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
   const pbReady=import('./personal-best-entry.mjs').catch(()=>null);
   function clearPersonalBest(){pbGeneration++;personalBest?.clear();personalBest=null;}
   async function openPersonalBest(feature,community,valid,action,meetupId,root=document.body,recordRows=[]){
-    if(!valid()||!["ca","admin"].includes(profile?.role)||!personalBestEnabled())return false;
+    if(window.CAViewMode.active||!valid()||!["ca","admin"].includes(profile?.role)||!personalBestEnabled())return false;
     const g=pbGeneration,uid=session?.user?.id,mod=await pbReady;
     if(!mod||g!==pbGeneration||!valid()||!uid)return false;
     personalBest?.clear();
@@ -323,6 +324,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     if(token!==renderToken||session?.user?.id!==uid)return false;
     if(result.error){profile=null;return false}
     profile=result.data||{role:"pending",niantic_id:null,email:session.user.email||null};
+    if(window.CAViewMode.apply(uid,profile.role))profile={...profile,role:"ca"};
     return true;
   }
   function profileUnavailable(){
@@ -353,6 +355,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
   }
   async function logout(){
     clearPersonalBest();
+    window.CAViewMode.clear();
     await client.auth.signOut(); session=null;profile=null;flash=null;location.hash="";render();
   }
   let refreshIntent=null;
@@ -363,6 +366,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       const previousUserId=session&&session.user?session.user.id:null;
       const nextSession=newSession||null;
       const nextUserId=nextSession&&nextSession.user?nextSession.user.id:null;
+      if(previousUserId!==nextUserId)window.CAViewMode.clear();
       session=nextSession;
       if(event==="INITIAL_SESSION"&&previousUserId===nextUserId)return;
       if((event==="SIGNED_IN"||event==="TOKEN_REFRESHED")&&previousUserId&&previousUserId===nextUserId)return;
@@ -508,6 +512,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       }
     }
     if(!isCurrent())return;
+    if(window.CAViewMode.active)refreshIntent=null;
     if(refreshIntent===id){
       refreshIntent=null;
       try{
