@@ -104,6 +104,7 @@
   }
 
   async function refreshArchives(sb,uid,ids,existing,now){
+    if(window.CAViewMode?.guarded)return existing;
     const months=archivedMonths(now);
     if(!months.length)return existing;
     const existingKeys=new Set(existing.map(x=>x.community_id+"|"+x.month_start));
@@ -192,7 +193,7 @@
     let jump=false;
     try{
       jump=sessionStorage.getItem("ca-clover-garden-jump")==="1";
-      if(jump)sessionStorage.removeItem("ca-clover-garden-jump");
+      if(jump&&!window.CAViewMode?.guarded)sessionStorage.removeItem("ca-clover-garden-jump");
     }catch(_){}
     if(!jump)return;
     setTimeout(()=>{
@@ -271,7 +272,7 @@
       fresh=all.filter(k=>!seen.has(k));
       state={initialized:true,seen:[...new Set([...seen,...all])].slice(-120)};
     }
-    try{localStorage.setItem(key,JSON.stringify(state))}catch(_){ }
+    if(!window.CAViewMode?.guarded){try{localStorage.setItem(key,JSON.stringify(state))}catch(_){ }}
     const testKeys=snapshots.filter(s=>s._test).map(snapshotKey);
     return new Set([...fresh,...testKeys]);
   }

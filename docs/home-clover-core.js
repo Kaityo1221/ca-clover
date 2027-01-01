@@ -227,6 +227,7 @@
     try{const raw=localStorage.getItem(stageStorageKey(uid,communityId,date));return raw?JSON.parse(raw):null}catch(_){return null}
   }
   function saveStages(uid,communityId,date,stages){
+    if(window.CAViewMode?.guarded)return;
     try{localStorage.setItem(stageStorageKey(uid,communityId,date),JSON.stringify(stages))}catch(_){}
   }
   function grownAxes(before,after){

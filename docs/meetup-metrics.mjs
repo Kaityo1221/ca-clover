@@ -6,7 +6,7 @@ export async function applyLatestMetrics(client,communityId,rows,now=Date.now())
   if(!uuid(communityId)||!Array.isArray(rows)||rows.length>120)return 0;
   const ids=[...new Set(rows.map(r=>r?.id).filter(uuid))];if(!ids.length)return 0;
   let result;
-  try{result=await client.rpc('ca_clover_meetup_latest_metrics',{p_community_id:communityId,p_meetup_ids:ids});}catch{return 0;}
+  try{result=await client.rpc('ca_clover_meetup_latest_metrics',{p_community_id:communityId,p_meetup_ids:ids},globalThis.CAViewMode?.guarded?{get:true}:undefined);}catch{return 0;}
   if(result?.error||!Array.isArray(result?.data)||result.data.length>120)return 0;
   const allowed=new Set(ids),latest=new Map();
   for(const s of result.data){

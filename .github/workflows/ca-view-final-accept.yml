@@ -1,0 +1,22 @@
+name: CA View PR379 final acceptance (isolated)
+on:
+  push:
+    branches: [qa/ca-view-accept-20270101]
+    paths: ['.github/workflows/ca-view-final-accept.yml']
+permissions:
+  contents: read
+jobs:
+  final-accept:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix scripts/ci/participant-runtime --no-audit --no-fund
+      - run: npm install --prefix scripts/ci/participant-runtime --no-save --no-package-lock --no-audit --no-fund @supabase/supabase-js@2
+      - run: node scripts/ci/participant-runtime/node_modules/playwright/cli.js install chromium
+      - run: node scripts/ci/ca-view-final-accept.mjs
