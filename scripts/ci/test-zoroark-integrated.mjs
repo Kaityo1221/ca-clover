@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import {mountRoomCountdown} from '../../docs/zoroark-room-countdown.mjs';
+const join=fs.readFileSync('docs/zoroark-join.html','utf8'),local=fs.readFileSync('docs/zoroark-local.mjs','utf8'),index=fs.readFileSync('docs/index.html','utf8');
+const ck=(id,fn)=>{fn();console.log(id+' PASS')};
+ck('I01 guest button',()=>assert.match(join,/id="open" hidden>ゲームに参加する！/));
+ck('I02 guest authenticated name',()=>{assert.match(join,/ownName=typeof b.participant.display_name/);assert.match(join,/number.textContent=Number.isInteger\(value.number\)/);assert.match(join,/#number\{font-size:1.5rem;font-weight:800/)});
+ck('I03 guest literal name',()=>{const line=join.split('\n').find(x=>x.includes('number.textContent=Number.isInteger'));const number={};vm.runInNewContext(line,{hidePrompt(){},game:{},number,value:{phase:'ready',number:2},ownName:'<img>'});assert.equal(number.textContent,'2番 <img>')});
+ck('I04 host escaped name',()=>{assert.match(local,/esc\(players.find\(p=>p.number===hostStatus.number\)\?\.name/);assert.match(local,/font-size:1.5rem;overflow-wrap:anywhere">自分のお題/)});
+ck('I05 integrated cache',()=>{for(const s of [join,local,index])assert.match(s,/20270102-integrated-v1/)});
+ck('I06 guest timer wiring',()=>{assert.match(join,/value=>value\?countdown.update\(value\):countdown.hide\(\)/);assert.match(join,/id="countdown".*id="medals"/)});
+ck('I07 host announcement ownership',()=>{assert.match(local,/gmShow.update\(gmMedalState\)/);assert.match(local,/showAnnouncements:false/)});
+ck('I08 destroy cleanup',()=>assert.match(local,/destroyed=true;gmShow.hide\(\);hostMedalControl\?\.control.hide\(\);roomCountdown.destroy\(\)/));
+class N{constructor(){this.children=[];this.style={};this.textContent=''}append(...x){this.children.push(...x)}setAttribute(){}remove(){}}
+globalThis.document={createElement:()=>new N()};let time=0,tick;Object.defineProperty(globalThis,'performance',{value:{now:()=>time},configurable:true});globalThis.setInterval=fn=>{tick=fn;return 1};globalThis.clearInterval=()=>{};
+const root=new N(),ctl=mountRoomCountdown(root),clock=()=>root.children[0].children[1].textContent;
+const start='2027-01-02T00:00:00Z',s={talkSeconds:180,talkStartedAt:start,serverNow:start,midpointAt:'2027-01-02T00:01:30Z',talkEndsAt:'2027-01-02T00:03:00Z'};
+ck('I09 same sample no rewind',()=>{ctl.update(s);time=5000;tick();assert.equal(clock(),'02:55');ctl.update({...s});assert.equal(clock(),'02:55')});
+ck('I10 older sample ignored',()=>{ctl.update({...s,serverNow:'2027-01-02T00:00:05Z'});time=6000;tick();ctl.update(s);assert.equal(clock(),'02:54')});
+ck('I11 final same sample',()=>{ctl.update({...s,serverNow:'2027-01-02T00:00:05Z',finalized:true});assert.equal(clock(),'TIME UP!')});
+ck('I12 new round resets',()=>{ctl.update({...s,talkStartedAt:'2027-01-02T01:00:00Z',serverNow:'2027-01-02T01:00:00Z',talkEndsAt:'2027-01-02T01:03:00Z'});assert.equal(clock(),'03:00');ctl.destroy()});
