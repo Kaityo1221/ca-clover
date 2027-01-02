@@ -14,7 +14,7 @@ export function medalAnnouncements(state){
  return root;
 }
 // Shared private medal controls for QR guests and playing hosts.
-export function mountRoomMedals(root,call){
+export function mountRoomMedals(root,call,onState=()=>{}){
  let busy=false, state=null, pending=null, generation=0;
  const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n};
  function render(){
@@ -32,11 +32,11 @@ export function mountRoomMedals(root,call){
     if(busy)return;
     if(!pending){if(!confirm(p.number+"番へ1枚渡しますか？ 確定後は取消できません。"))return;pending={targetId:p.id,requestId:crypto.randomUUID()}}
     const g=generation;busy=true;render();
-    try{const r=await call({action:"medalAward",...pending});if(g!==generation)return;state=r.medals;pending=null}
+    try{const r=await call({action:"medalAward",...pending});if(g!==generation)return;state=r.medals;onState(state);pending=null}
     catch(e){if(g===generation){root.append(el("p","送信結果を確認できません。同じ相手への再送で確認してください。"));}}
     finally{busy=false;if(g===generation){render();if(pending)root.append(el("p","同じ相手への再送で確認してください。"))}}
    };root.append(b);
   }
  }
- return {async refresh(){const g=generation;if(busy)return;try{const r=await call({action:"medalStatus"});if(g===generation){state=r.medals;render()}}catch{if(g===generation){state=null;root.replaceChildren(el("p","疑惑メダルは現在利用できません。"))}}},hide(){generation++;state=null;root.replaceChildren()},render};
+ return {async refresh(){const g=generation;if(busy)return;try{const r=await call({action:"medalStatus"});if(g===generation){state=r.medals;onState(state);render()}}catch{if(g===generation){state=null;onState(null);root.replaceChildren(el("p","疑惑メダルは現在利用できません。"))}}},hide(){generation++;state=null;onState(null);root.replaceChildren()},render};
 }
