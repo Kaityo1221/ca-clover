@@ -1,0 +1,30 @@
+name: Nexus Pair Guard public original verification (read only)
+on:
+  push:
+    branches: [qa/zoroark-pair-guard-public-verify-20270102]
+    paths: ['.github/workflows/zoroark-pair-guard-public-verify-20270102.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Verify exact SHA256 and Git blob SHA from public HTTPS
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          check() {
+            local file="$1" expected256="$2" expectedblob="$3" actual256 actualblob
+            curl --fail --silent --show-error --location --max-time 20 -H 'Cache-Control: no-cache' "https://kaityo1221.github.io/ca-clover/$file?pair_guard=35e32d926efab978b7c06211a13ceaa5df7d4152" -o "$tmp/$file"
+            actual256="$(sha256sum "$tmp/$file" | cut -d' ' -f1)"
+            actualblob="$(git hash-object "$tmp/$file")"
+            printf '%s SHA256=%s GitBlob=%s\n' "$file" "$actual256" "$actualblob"
+            test "$actual256" = "$expected256" && test "$actualblob" = "$expectedblob"
+          }
+          check index.html 0567a12ebf758662dd238420415de0c33cc4d28c15a04c49a81332ac2cc672e8 cc283131b3546638ee125999f2a3ce8d9d8d832d
+          check zoroark-ca-notebook.mjs 405544eb25f40164fc310e800bf90e2b35d61a015bf4b372c0d85e4f69187a06 f421a7ea3ae90d3c9c2b5ad815daf5342c04b2f0
+          check zoroark-admin-notebook.mjs 66377743c77701dbfa15dbb12950c0f21176d6d362b18fac9183a4975001ab8a 69da520382833f4aca5bcfd6b4c70c6739bf2c31
+          echo 'PUBLIC ORIGINALS 3/3 PASS'
