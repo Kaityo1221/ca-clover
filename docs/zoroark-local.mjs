@@ -1,4 +1,5 @@
 import {qrSvg} from "./zoroark-qr.mjs";
+import {mountRoomMedals} from "./zoroark-room-medals.mjs";
 import {validOwnPrompt,privateRoomPrompt} from "./zoroark-room-prompt.mjs";
 // CA Clover Pages mini game. Authorization is enforced ONLY by the Vercel API.
 // This UI never stores a bearer token and receives only a granted round.
@@ -182,6 +183,7 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
   const h=roomHostCredentials();
   hostStatus=h?(await gateway.roomAction({action:"promptStatus",session:h.session,device:h.device})).game:null;
  }
+ let hostMedalControl=null,hostMedalRoom="";
  function roomDistribution(){
   if(!roomGame)return '<h2>お題配布</h2><p>配布状況を更新してください。</p>';
   const players=roomGame.players||[];
@@ -190,7 +192,7 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
    players.map(p=>'<div class="zg-hint">'+p.number+'番 '+esc(p.name)+'：'+(p.acknowledged?'覚えた！':'確認待ち')+'</div>').join("")+
    (hostStatus?.phase==="ready"&&!hostStatus.acknowledged?'<h3>自分のお題（'+hostStatus.number+'番）</h3><div class="zg-secret">'+(hostPrompt?privateRoomPrompt(hostPrompt):'<strong>本人だけが開いてね</strong>')+'</div>'+
     action(hostPrompt?'覚えた！':'お題を見る',hostPrompt?'hostPromptAck':'hostPromptOpen',false,busy):'')+
-   (roomGame.phase==="talk"?'<div class="zg-hint">全員がお題を覚えました！会話を始めてください。</div>':'');
+   (roomGame.phase==="talk"?'<div class="zg-hint">全員がお題を覚えました！会話を始めてください。</div><h3>疑惑メダル管理</h3><p>参加者は各自の端末で投票します。</p>'+action("集計状態を確認","roomMedalStatus",true,busy)+(hostStatus?.phase==="talk"?'<div id="zg-host-medals"></div>':''):'');
  }
  async function roomPromptAction(name){
   if(busy||destroyed)return;
@@ -238,7 +240,7 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
   if(phase==="results")return resultView();
  return '<p>ゲームを準備してください</p>';
  }
- function render(){if(destroyed)return;host.innerHTML=panel();const set=(id,v)=>{const e=host.querySelector(id);if(e)e.value=String(v)};if(phase==="setup"){set("#zg-level",level);set("#zg-mode",mode);set("#zg-duration",duration)}}
+ function render(){if(destroyed)return;host.innerHTML=panel();const medalRoot=host.querySelector("#zg-host-medals");if(medalRoot){if(hostMedalRoom!==roomId||!hostMedalControl){hostMedalRoom=roomId;const id=roomId;const node=document.createElement("div");hostMedalControl={node,control:mountRoomMedals(node,b=>{const h=roomHostCredentials();if(!h||roomId!==id)throw Error("参加情報がありません");return gateway.roomAction({...b,session:h.session,device:h.device})})}}medalRoot.append(hostMedalControl.node);void hostMedalControl.control.refresh()}else if(hostMedalControl){hostMedalControl.control.hide();if(hostMedalRoom!==roomId)hostMedalControl=null;}const set=(id,v)=>{const e=host.querySelector(id);if(e)e.value=String(v)};if(phase==="setup"){set("#zg-level",level);set("#zg-mode",mode);set("#zg-duration",duration)}}
  const timer=window.setInterval(()=>{if(!destroyed&&phase==="talk"&&cardAnnouncement&&Date.now()>=cardAnnouncementUntil){cardAnnouncement=null;render()}
    if(!destroyed&&phase==="talk"&&cardCooldownUntil&&Date.now()>=cardCooldownUntil){cardCooldownUntil=0;render()}
    if(!destroyed&&phase==="talk"&&midpointNotice&&Date.now()>=midpointUntil){midpointNotice=null;render()}
@@ -303,6 +305,7 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
   if(name==="retryRound"&&phase==="round-error"){void begin();return}
   if(name==="backGm"&&(phase==="round-error"||phase==="setup")){phase="gm-choice";error="";render();return}
   if(name==="chooseHandoff"&&phase==="method-select"){playMethod="handoff";phase="gm-choice";render();return}
+  if(phase==="room-lobby"&&name==="roomMedalStatus"){if(busy)return;busy=true;error="";void (async()=>{try{const r=await gateway.roomAction({action:"gmMedalStatus",roomId});error=r.medals?.finalized?"メダル受付終了":"メダル受付中"}catch(e){error=e.message||"集計状態を確認できません"}finally{busy=false;render()}})();return}
   if(phase==="room-lobby"&&["startRoomPrompt","refreshRoomPrompt","hostPromptOpen","hostPromptAck"].includes(name)){void roomPromptAction(name);return}
   if(phase==="room-lobby"&&(name==="refreshRoom"||/^(approve|reject):[a-f0-9-]{36}$/i.test(name))){if(busy)return;busy=true;error="";render();const [op,guestId]=name.split(":");void (async()=>{try{const result=await gateway.roomAction({action:op==="refreshRoom"?"list":op,roomId,guestId});roomParticipants=result.participants||[];roomState=result.room?.state||"lobby";saveRoom();if(roomState!=="lobby")await refreshRoomGame()}catch(e){error=e.message||"参加者を更新できません"}finally{busy=false;render()}})();return}
   if(name==="closeRoom"&&phase==="room-lobby"&&!busy){
@@ -403,7 +406,7 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
  const onTouchEnd=event=>{if(!swipeStart)return;const t=event.changedTouches?.[0],start=swipeStart;swipeStart=null;if(!t)return;const dx=t.clientX-start.x,dy=t.clientY-start.y;if(Math.abs(dx)<70||Math.abs(dy)>85)return;if(playMethod!=="handoff"&&phase==="results"&&reveal&&dx<0){phase="medal-summary";render()}else if(playMethod!=="handoff"&&phase==="medal-summary"&&dx>0){phase="results";render()}};
  const click=event=>{const b=event.target.closest("[data-act]");if(b&&host.contains(b)&&!b.disabled)act(b.dataset.act)};
  const change=event=>{if(event.target.id==="zg-level")level=event.target.value;if(event.target.id==="zg-mode")mode=event.target.value;if(event.target.id==="zg-duration"){duration=Number(event.target.value);remaining=duration}if(event.target.id==="zg-mimikyu"){enableMimikyu=Boolean(event.target.checked);render()}};
- const hidden=()=>{if(document.hidden){promptEpoch++;if(hostPrompt){hostPrompt=null;render()}}if(document.hidden&&phase==="pass"&&visible){visible=false;render()}if(document.hidden&&phase==="card-private"){phase="card-handoff";render()}if(document.hidden&&(phase==="medal-private"||phase==="medal-confirm")){medalTarget=-1;phase="medal-handoff";render()}};
+ const hidden=()=>{if(document.hidden){hostMedalControl?.control.hide();promptEpoch++;if(hostPrompt){hostPrompt=null;render()}}if(document.hidden&&phase==="pass"&&visible){visible=false;render()}if(document.hidden&&phase==="card-private"){phase="card-handoff";render()}if(document.hidden&&(phase==="medal-private"||phase==="medal-confirm")){medalTarget=-1;phase="medal-handoff";render()}};
  host.addEventListener("click",click);host.addEventListener("touchstart",onTouchStart);host.addEventListener("touchend",onTouchEnd);host.addEventListener("change",change);document.addEventListener("visibilitychange",hidden);
  function destroy(){if(destroyed)return;destroyed=true;clearInterval(timer);host.removeEventListener("click",click);host.removeEventListener("touchstart",onTouchStart);host.removeEventListener("touchend",onTouchEnd);host.removeEventListener("change",change);document.removeEventListener("visibilitychange",hidden)}
  render();
