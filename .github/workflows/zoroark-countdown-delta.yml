@@ -1,0 +1,26 @@
+name: Zoroark countdown delta
+on:
+  push:
+    branches: [feature/zoroark-countdown-20270102]
+    paths: ['.github/workflows/zoroark-countdown-delta.yml']
+permissions:
+  contents: read
+jobs:
+  countdown:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          set -o pipefail
+          node --check docs/zoroark-local.mjs
+          node --check docs/zoroark-room-medals.mjs
+          node scripts/ci/test-zoroark-countdown.mjs | tee countdown.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: countdown-delta
+          path: countdown.log
+          retention-days: 3

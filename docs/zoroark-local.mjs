@@ -1,5 +1,6 @@
 import {qrSvg} from "./zoroark-qr.mjs";
-import {mountRoomMedals,medalAnnouncements} from "./zoroark-room-medals.mjs";
+import {mountRoomMedals,medalAnnouncements,createMedalShow} from "./zoroark-room-medals.mjs?v=20270102-integrated-v1";
+import {mountRoomCountdown} from "./zoroark-room-countdown.mjs?v=20270102-countdown-v1";
 import {validOwnPrompt,privateRoomPrompt} from "./zoroark-room-prompt.mjs";
 // CA Clover Pages mini game. Authorization is enforced ONLY by the Vercel API.
 // This UI never stores a bearer token and receives only a granted round.
@@ -184,6 +185,8 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
   const h=roomHostCredentials();
   hostStatus=h?(await gateway.roomAction({action:"promptStatus",session:h.session,device:h.device})).game:null;
  }
+ const countdownNode=document.createElement("div"),roomCountdown=mountRoomCountdown(countdownNode);
+ const gmShow=createMedalShow();
  let hostMedalControl=null,hostMedalRoom="",gmMedalState=null,gmMedalRoom="",gmMedalPolling=false;
  function roomDistribution(){
   if(!roomGame)return '<h2>お題配布</h2><p>配布状況を更新してください。</p>';
@@ -191,9 +194,9 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
   const done=players.filter(p=>p.acknowledged).length;
   return '<h2>お題配布</h2><p>確認済み '+done+' / '+players.length+'</p>'+
    players.map(p=>'<div class="zg-hint">'+p.number+'番 '+esc(p.name)+'：'+(p.acknowledged?'覚えた！':'確認待ち')+'</div>').join("")+
-   (hostStatus?.phase==="ready"&&!hostStatus.acknowledged?'<h3>自分のお題（'+hostStatus.number+'番）</h3><div class="zg-secret">'+(hostPrompt?privateRoomPrompt(hostPrompt):'<strong>本人だけが開いてね</strong>')+'</div>'+
+   (hostStatus?.phase==="ready"&&!hostStatus.acknowledged?'<h3 style="font-size:1.5rem;overflow-wrap:anywhere">自分のお題（'+hostStatus.number+'番 '+esc(players.find(p=>p.number===hostStatus.number)?.name||'主催者')+'）</h3><div class="zg-secret">'+(hostPrompt?privateRoomPrompt(hostPrompt):'<strong>本人だけが開いてね</strong>')+'</div>'+
     action(hostPrompt?'覚えた！':'お題を見る',hostPrompt?'hostPromptAck':'hostPromptOpen',false,busy):'')+
-   (roomGame.phase==="talk"?'<div class="zg-hint">全員がお題を覚えました！会話を始めてください。</div><h3>疑惑メダル管理</h3><p>参加者は各自の端末で投票します。</p>'+action("集計状態を確認","roomMedalStatus",true,busy)+'<div id="zg-gm-medals"></div>'+(gmMedalRoom===roomId&&gmMedalState?.talkSeconds===0&&!gmMedalState.finalized?(!Array.isArray(gmMedalState.midpoint)?action("疑惑速報を発表","roomMedalMidpoint",true,busy):"")+action("会話終了・最終集計","roomMedalFinalize",true,busy):"")+(hostStatus?.phase==="talk"?'<div id="zg-host-medals"></div>':''):'');
+   (roomGame.phase==="talk"?'<div class="zg-hint">全員がお題を覚えました！会話を始めてください。</div><h3>疑惑メダル管理</h3><p>参加者は各自の端末で投票します。</p>'+action("集計状態を確認","roomMedalStatus",true,busy)+'<div id="zg-room-countdown"></div><div id="zg-gm-medals"></div>'+(gmMedalRoom===roomId&&gmMedalState?.talkSeconds===0&&!gmMedalState.finalized?(!Array.isArray(gmMedalState.midpoint)?action("疑惑速報を発表","roomMedalMidpoint",true,busy):"")+action("会話終了・最終集計","roomMedalFinalize",true,busy):"")+(hostStatus?.phase==="talk"?'<div id="zg-host-medals"></div>':''):'');
  }
  async function roomPromptAction(name){
   if(busy||destroyed)return;
@@ -241,9 +244,9 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
   if(phase==="results")return resultView();
  return '<p>ゲームを準備してください</p>';
  }
- function render(){if(destroyed)return;host.innerHTML=panel();const gmRoot=host.querySelector("#zg-gm-medals");if(gmRoot&&gmMedalRoom===roomId&&gmMedalState)gmRoot.append(medalAnnouncements(gmMedalState));const medalRoot=host.querySelector("#zg-host-medals");if(medalRoot){if(hostMedalRoom!==roomId||!hostMedalControl){hostMedalRoom=roomId;const id=roomId;const node=document.createElement("div");hostMedalControl={node,control:mountRoomMedals(node,b=>{const h=roomHostCredentials();if(!h||roomId!==id)throw Error("参加情報がありません");return gateway.roomAction({...b,session:h.session,device:h.device})})}}medalRoot.append(hostMedalControl.node);void hostMedalControl.control.refresh()}else if(hostMedalControl){hostMedalControl.control.hide();if(hostMedalRoom!==roomId)hostMedalControl=null;}const set=(id,v)=>{const e=host.querySelector(id);if(e)e.value=String(v)};if(phase==="setup"){set("#zg-level",level);set("#zg-mode",mode);set("#zg-duration",duration)}}
+ function render(){if(destroyed)return;host.innerHTML=panel();const clockRoot=host.querySelector("#zg-room-countdown");if(clockRoot){clockRoot.append(countdownNode);if(gmMedalRoom===roomId&&gmMedalState)roomCountdown.update(gmMedalState);else roomCountdown.hide()}else roomCountdown.hide();const gmRoot=host.querySelector("#zg-gm-medals");if(gmRoot&&gmMedalRoom===roomId&&gmMedalState){gmRoot.append(medalAnnouncements(gmMedalState));gmShow.update(gmMedalState)}else gmShow.hide();const medalRoot=host.querySelector("#zg-host-medals");if(medalRoot){if(hostMedalRoom!==roomId||!hostMedalControl){hostMedalRoom=roomId;const id=roomId;const node=document.createElement("div");hostMedalControl={node,control:mountRoomMedals(node,b=>{const h=roomHostCredentials();if(!h||roomId!==id)throw Error("参加情報がありません");return gateway.roomAction({...b,session:h.session,device:h.device})},undefined,{showAnnouncements:false})}}medalRoot.append(hostMedalControl.node);void hostMedalControl.control.refresh()}else if(hostMedalControl){hostMedalControl.control.hide();if(hostMedalRoom!==roomId)hostMedalControl=null;}const set=(id,v)=>{const e=host.querySelector(id);if(e)e.value=String(v)};if(phase==="setup"){set("#zg-level",level);set("#zg-mode",mode);set("#zg-duration",duration)}}
  let lastMedalPoll=0;
- const timer=window.setInterval(()=>{if(!destroyed&&!document.hidden&&!busy&&!gmMedalPolling&&phase==="room-lobby"&&roomGame?.phase==="talk"&&Date.now()-lastMedalPoll>=2000){lastMedalPoll=Date.now();gmMedalPolling=true;const id=roomId;void gateway.roomAction({action:"gmMedalStatus",roomId:id}).then(r=>{if(!destroyed&&roomId===id&&phase==="room-lobby"){const changed=gmMedalRoom!==id||JSON.stringify(gmMedalState)!==JSON.stringify(r.medals);gmMedalRoom=id;gmMedalState=r.medals;if(changed)render()}}).catch(()=>{}).finally(()=>{gmMedalPolling=false})}if(!destroyed&&phase==="talk"&&cardAnnouncement&&Date.now()>=cardAnnouncementUntil){cardAnnouncement=null;render()}
+ const timer=window.setInterval(()=>{if(!destroyed&&!document.hidden&&!busy&&!gmMedalPolling&&phase==="room-lobby"&&roomGame?.phase==="talk"&&Date.now()-lastMedalPoll>=2000){lastMedalPoll=Date.now();gmMedalPolling=true;const id=roomId;void gateway.roomAction({action:"gmMedalStatus",roomId:id}).then(r=>{if(!destroyed&&roomId===id&&phase==="room-lobby"){const changed=gmMedalRoom!==id||JSON.stringify({...gmMedalState,serverNow:null})!==JSON.stringify({...r.medals,serverNow:null});gmMedalRoom=id;gmMedalState=r.medals;if(changed)render();else roomCountdown.update(gmMedalState)}}).catch(()=>{}).finally(()=>{gmMedalPolling=false})}if(!destroyed&&phase==="talk"&&cardAnnouncement&&Date.now()>=cardAnnouncementUntil){cardAnnouncement=null;render()}
    if(!destroyed&&phase==="talk"&&cardCooldownUntil&&Date.now()>=cardCooldownUntil){cardCooldownUntil=0;render()}
    if(!destroyed&&phase==="talk"&&midpointNotice&&Date.now()>=midpointUntil){midpointNotice=null;render()}
    if(!destroyed&&phase==="talk"&&running&&duration){
@@ -408,9 +411,9 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
  const onTouchEnd=event=>{if(!swipeStart)return;const t=event.changedTouches?.[0],start=swipeStart;swipeStart=null;if(!t)return;const dx=t.clientX-start.x,dy=t.clientY-start.y;if(Math.abs(dx)<70||Math.abs(dy)>85)return;if(playMethod!=="handoff"&&phase==="results"&&reveal&&dx<0){phase="medal-summary";render()}else if(playMethod!=="handoff"&&phase==="medal-summary"&&dx>0){phase="results";render()}};
  const click=event=>{const b=event.target.closest("[data-act]");if(b&&host.contains(b)&&!b.disabled)act(b.dataset.act)};
  const change=event=>{if(event.target.id==="zg-level")level=event.target.value;if(event.target.id==="zg-mode")mode=event.target.value;if(event.target.id==="zg-duration"){duration=Number(event.target.value);remaining=duration}if(event.target.id==="zg-mimikyu"){enableMimikyu=Boolean(event.target.checked);render()}};
- const hidden=()=>{if(document.hidden){hostMedalControl?.control.hide();promptEpoch++;if(hostPrompt){hostPrompt=null;render()}}if(document.hidden&&phase==="pass"&&visible){visible=false;render()}if(document.hidden&&phase==="card-private"){phase="card-handoff";render()}if(document.hidden&&(phase==="medal-private"||phase==="medal-confirm")){medalTarget=-1;phase="medal-handoff";render()}};
+ const hidden=()=>{if(document.hidden){gmShow.hide();hostMedalControl?.control.hide();promptEpoch++;if(hostPrompt){hostPrompt=null;render()}}if(document.hidden&&phase==="pass"&&visible){visible=false;render()}if(document.hidden&&phase==="card-private"){phase="card-handoff";render()}if(document.hidden&&(phase==="medal-private"||phase==="medal-confirm")){medalTarget=-1;phase="medal-handoff";render()}};
  host.addEventListener("click",click);host.addEventListener("touchstart",onTouchStart);host.addEventListener("touchend",onTouchEnd);host.addEventListener("change",change);document.addEventListener("visibilitychange",hidden);
- function destroy(){if(destroyed)return;destroyed=true;clearInterval(timer);host.removeEventListener("click",click);host.removeEventListener("touchstart",onTouchStart);host.removeEventListener("touchend",onTouchEnd);host.removeEventListener("change",change);document.removeEventListener("visibilitychange",hidden)}
+ function destroy(){if(destroyed)return;destroyed=true;gmShow.hide();hostMedalControl?.control.hide();roomCountdown.destroy();clearInterval(timer);host.removeEventListener("click",click);host.removeEventListener("touchstart",onTouchStart);host.removeEventListener("touchend",onTouchEnd);host.removeEventListener("change",change);document.removeEventListener("visibilitychange",hidden)}
  render();
  return destroy;
 }

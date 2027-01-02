@@ -1,0 +1,26 @@
+name: Zoroark single announcement delta
+on:
+  push:
+    branches: [feature/zoroark-announcement-single-20270102]
+    paths: ['.github/workflows/zoroark-announcement-single.yml']
+permissions:
+  contents: read
+jobs:
+  delta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          set -o pipefail
+          node --check docs/zoroark-local.mjs
+          node --check docs/zoroark-room-medals.mjs
+          node scripts/ci/test-zoroark-announcement-single.mjs | tee announcement.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: announcement-delta
+          path: announcement.log
+          retention-days: 3
