@@ -217,7 +217,7 @@ for(let i=0;i<6;i++){
  tap("show");
  if(fakeHost.innerHTML.includes("あなたはミミッキュです")){
   mimikyuNotices++;assert.notEqual(i,fakeRound.wolf,"wolf cannot see Mimikyu notice");
-  assert.ok(fakeHost.innerHTML.includes("ゾロアークのふりをして、村人達を欺こう。"),"exact Mimikyu instruction");
+  assert.ok(fakeHost.innerHTML.includes("ゾロアークのふりをして、<br>村人達を欺こう"),"exact Mimikyu instruction");
  }
  assert.ok(!fakeHost.innerHTML.includes("あなたの役職")&&!fakeHost.innerHTML.includes("🦊 ゾロアーク"),"original role labels stay hidden");
  tap("next");
