@@ -102,6 +102,14 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
     }
   };
   const zoroarkGateway={
+    async createRoom(input){return this.roomAction({action:"create",...input})},
+    async roomAction(input){
+      if(!session?.user?.id||!["ca","admin"].includes(profile?.role))throw Error("CA認証が必要です。");
+      const {data,error}=await client.auth.getSession();
+      if(error||!data.session?.access_token||data.session.user.id!==session.user.id)throw Error("再ログインしてください。");
+      const res=await fetch(SUPABASE_URL+"/functions/v1/zoroark-room-lite",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+data.session.access_token},body:JSON.stringify(input),cache:"no-store",credentials:"omit"});
+      const body=await res.json().catch(()=>({}));if(!res.ok)throw Error("ルームを作成できません。");return body;
+    },
     async newRound(input){
       if(!session?.user?.id || !["ca","admin"].includes(profile?.role))throw Error("CAまたはADMINのみゲームマスターになれます。");
       const {data,error}=await client.auth.getSession();
@@ -981,9 +989,9 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       app.innerHTML='<section class="card"><h2>🦊 ゲームの準備中…</h2></section>';
       const host=app;
       try{
-        const module=await import("./zoroark-local.mjs?v=20270102-room-notice-v1");
+        const module=await import("./zoroark-local.mjs?v=20270102-room-v10");
         if(token!==renderToken||!host.isConnected)return;
-        zoroarkLeave=module.mountZoroark({host,gateway:zoroarkGateway,onBack:function(){go("my")},onNotebook:function(){go(profile.role==="admin"?"zoroark-review":"zoroark-submit")}});
+        zoroarkLeave=module.mountZoroark({host,gateway:zoroarkGateway,ownerId:session.user.id,onBack:function(){go("my")},onNotebook:function(){go(profile.role==="admin"?"zoroark-review":"zoroark-submit")}});
       }catch(_err){if(token===renderToken)app.innerHTML='<section class="card"><h2>ゲームを起動できません</h2><p>画面を再読み込みしてください。</p><button class="btn section" id="gameBack">戻る</button></section>';const b=document.getElementById("gameBack");if(b)b.onclick=function(){go("my")}}
       return;
     }

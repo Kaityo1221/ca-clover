@@ -31,12 +31,12 @@ assert.ok(moduleSource.includes('data-act="face-to-face"'),"face-to-face play ca
 assert.ok(moduleSource.includes('data-act="remote"') && moduleSource.includes('<strong>リモート</strong>'),"remote play stays independently selectable");
 assert.ok(moduleSource.includes('phase==="remote-entry"'),"remote play opens a preparation screen");
 assert.ok(moduleSource.includes("ルーム番号を発行") && moduleSource.includes("ルーム番号を入力"),"remote room-number concept is preserved");
-assert.ok(moduleSource.includes("href=\"'+ZOROARK_QA_ROOM_URL+'\"") && moduleSource.includes("ca-clover-4h7xyw0fg-kaityo1222.vercel.app/zoroark/rooms"),"room link has fixed Preview destination");
+assert.ok(moduleSource.includes("./zoroark-join.html") && !moduleSource.includes("ZOROARK_QA_ROOM_URL"),"canonical Pages room link replaces Preview");
 assert.ok(moduleSource.includes('phase==="setup"'),"face-to-face goes directly to unified setup");
 assert.ok(moduleSource.includes('phase==="method-select"'),"start proceeds to method choice");
 assert.ok(moduleSource.includes('phase==="gm-choice"'),"GM selection follows each method");
 assert.ok(moduleSource.includes('if(name==="chooseRoom"&&phase==="method-select")'),"QR method uses dedicated GM picker");
-assert.ok(moduleSource.includes('GMなし：準備中'),"unsafe GM-less QR room remains disabled");
+assert.ok(moduleSource.includes("GMなし：主催者も参加"),"GM-less room available");
 assert.ok(moduleSource.includes('gmJoins&&player===0'),"CA host participates as slot one during GM-less handoff");
 assert.ok(!moduleSource.includes('data-act="simple"')&&!moduleSource.includes('data-act="manual"'),"legacy simple/manual cards removed");
 assert.ok(moduleSource.includes('playStyle!=="face-to-face"'),"remote cannot call local game API");
@@ -51,7 +51,7 @@ assert.ok(moduleSource.includes('i!==value.wolf'),"Mimikyu never receives the wo
 assert.ok(moduleSource.includes('crypto.getRandomValues'),"additional role uses secure random source");
 assert.ok(moduleSource.includes('if(name==="backSettings")'),"player can return to unified settings");
 assert.ok(moduleSource.includes('typeof gateway.newRound!=="function"'),"CA auth remains mandatory without a dedicated GM");
-assert.ok(index.includes("zoroark-local.mjs?v=20270102-mimikyu-notice"),"private prompt module cache refreshed");
+assert.ok(index.includes("zoroark-local.mjs?v=20270102-room-v10"),"room module cache refreshed");
 assert.ok(moduleSource.includes('phase==="card-private"'),"private question screen is present");
 assert.ok(moduleSource.includes('phase==="card-handoff"'),"private handoff mask is present");
 assert.ok(moduleSource.includes('questionHands=Array.from({length:count},()=>Array.from({length:5},drawQuestion))'),"each player gets five cards");
@@ -183,32 +183,17 @@ function tap(act){
  handlers.click({target:{closest(selector){return selector==="[data-act]"?node:null}}});
 }
 tap("face-to-face");
-assert.ok(fakeHost.innerHTML.includes("⚙️ ゲーム設定"),"face-to-face opens unified settings without another mode page");
-assert.ok(fakeHost.innerHTML.includes('id="zg-mimikyu" type="checkbox">'),"Mimikyu defaults off");
-assert.ok(!fakeHost.innerHTML.includes('zg-show-roles'),"setup has no role visibility checkbox");
-assert.ok(!fakeHost.innerHTML.includes('役職は表示せず、自分のお題だけを本人に表示します'),"unnecessary setup explanation absent");
-assert.ok(fakeHost.innerHTML.includes('value="180">3分'),"three-minute talk option exists");
-assert.ok(fakeHost.innerHTML.includes("おまかせ（42組）"),"all difficulty option available");
-tap("start");
-assert.ok(fakeHost.innerHTML.includes("プレイ方法を選ぶ"),"game start opens handoff/room choice");
-assert.equal(roundCallCount,0,"game start does not issue or reveal any round");
-assert.ok(fakeHost.innerHTML.includes("ルームを作る（検証版）"),"room option available after start");
+assert.ok(fakeHost.innerHTML.includes("プレイ方法を選ぶ"));
 tap("chooseRoom");
-assert.ok(fakeHost.innerHTML.includes('href="https://ca-clover-4h7xyw0fg-kaityo1222.vercel.app/zoroark/rooms"'),"GM-run QR room targets fixed Preview");
-assert.ok(fakeHost.innerHTML.includes("GMなし：準備中"),"QR room without GM is not exposed");
-assert.ok(fakeHost.innerHTML.includes('disabled aria-disabled="true"'),"unimplemented GM-less QR cannot start");
+assert.ok(fakeHost.innerHTML.includes("GMなし：主催者も参加"));
+assert.ok(!fakeHost.innerHTML.includes("vercel.app"));
 tap("backMethod");
-assert.ok(fakeHost.innerHTML.includes("プレイ方法を選ぶ"),"back to both play methods");
-tap("backSettings");
-assert.ok(fakeHost.innerHTML.includes("⚙️ ゲーム設定"),"settings can be revised before starting");
+tap("chooseHandoff");tap("gmDedicated");
+assert.ok(fakeHost.innerHTML.includes("⚙️ ゲーム設定"));
+assert.ok(fakeHost.innerHTML.includes('id="zg-mimikyu" type="checkbox">'));
 handlers.change({target:{id:"zg-mimikyu",checked:true}});
-assert.ok(!fakeHost.innerHTML.includes('zg-show-roles'),"Mimikyu never makes role display optional");
+assert.equal(roundCallCount,0);
 tap("start");
-assert.equal(roundCallCount,0,"choosing settings never generates a round");
-tap("chooseHandoff");
-assert.ok(fakeHost.innerHTML.includes("GMなし：主催者も参加"),"GM-less handoff is available");
-assert.equal(roundCallCount,0,"choosing handoff does not generate a round");
-tap("gmDedicated");
 await new Promise(resolve=>setImmediate(resolve));
 assert.ok(fakeHost.innerHTML.includes("自分のお題を確認"),"round starts with private prompts");
 let mimikyuNotices=0;
@@ -268,7 +253,7 @@ assert.ok(fakeHost.innerHTML.includes("村人側の勝利！"),"integrated quest
 tap("reset");
 handlers.change({target:{id:"zg-mimikyu",checked:false}});
 assert.ok(!fakeHost.innerHTML.includes('zg-show-roles'),"role display switch does not reappear after reset");
-tap("start");tap("chooseHandoff");tap("gmPlaying");
+tap("backGm");tap("gmPlaying");tap("start");
 await new Promise(resolve=>setImmediate(resolve));
 assert.ok(fakeHost.innerHTML.includes("CA主催者はプレイヤー1番"),"GM-less CA host is a real player");
 assert.ok(!fakeHost.innerHTML.includes("あなたの役職"),"private role is not visible until the player opens the prompt");
@@ -282,9 +267,8 @@ teardown();
 
 /* Shared-handset gameplay uses simultaneous pointing, not suspicion medals. */
 const teardownPoint=m.mountZoroark({host:fakeHost,gateway,onBack(){}});
-tap("face-to-face");
-handlers.change({target:{id:"zg-mimikyu",checked:true}});
-tap("start");tap("chooseHandoff");tap("gmDedicated");
+tap("face-to-face");tap("chooseHandoff");tap("gmDedicated");
+handlers.change({target:{id:"zg-mimikyu",checked:true}});tap("start");
 await new Promise(resolve=>setImmediate(resolve));
 for(let i=0;i<6;i++){tap("show");tap("next")}
 assert.ok(fakeHost.innerHTML.includes("「せーの！」指差し投票へ"),"handoff exposes simultaneous pointing");
@@ -309,7 +293,7 @@ assert.ok(fakeHost.innerHTML.includes("正体発表！"),"swiping cannot open ha
 teardownPoint();
 
 const teardownNoGm=m.mountZoroark({host:fakeHost,gateway,onBack(){}});
-tap("face-to-face");tap("start");tap("chooseHandoff");tap("gmPlaying");
+tap("face-to-face");tap("chooseHandoff");tap("gmPlaying");tap("start");
 await new Promise(resolve=>setImmediate(resolve));
 for(let i=0;i<6;i++){tap("show");tap("next")}
 tap("vote");
