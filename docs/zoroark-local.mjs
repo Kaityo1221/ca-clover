@@ -1,5 +1,5 @@
 import {qrSvg} from "./zoroark-qr.mjs";
-import {mountRoomMedals,medalAnnouncements,createMedalShow} from "./zoroark-room-medals.mjs?v=20270102-result-show-v1";
+import {mountRoomMedals,medalAnnouncements,createMedalShow} from "./zoroark-room-medals.mjs?v=20270102-integrated-v1";
 import {mountRoomCountdown} from "./zoroark-room-countdown.mjs?v=20270102-countdown-v1";
 import {validOwnPrompt,privateRoomPrompt} from "./zoroark-room-prompt.mjs";
 // CA Clover Pages mini game. Authorization is enforced ONLY by the Vercel API.
@@ -194,7 +194,7 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
   const done=players.filter(p=>p.acknowledged).length;
   return '<h2>お題配布</h2><p>確認済み '+done+' / '+players.length+'</p>'+
    players.map(p=>'<div class="zg-hint">'+p.number+'番 '+esc(p.name)+'：'+(p.acknowledged?'覚えた！':'確認待ち')+'</div>').join("")+
-   (hostStatus?.phase==="ready"&&!hostStatus.acknowledged?'<h3>自分のお題（'+hostStatus.number+'番）</h3><div class="zg-secret">'+(hostPrompt?privateRoomPrompt(hostPrompt):'<strong>本人だけが開いてね</strong>')+'</div>'+
+   (hostStatus?.phase==="ready"&&!hostStatus.acknowledged?'<h3 style="font-size:1.5rem;overflow-wrap:anywhere">自分のお題（'+hostStatus.number+'番 '+esc(players.find(p=>p.number===hostStatus.number)?.name||'主催者')+'）</h3><div class="zg-secret">'+(hostPrompt?privateRoomPrompt(hostPrompt):'<strong>本人だけが開いてね</strong>')+'</div>'+
     action(hostPrompt?'覚えた！':'お題を見る',hostPrompt?'hostPromptAck':'hostPromptOpen',false,busy):'')+
    (roomGame.phase==="talk"?'<div class="zg-hint">全員がお題を覚えました！会話を始めてください。</div><h3>疑惑メダル管理</h3><p>参加者は各自の端末で投票します。</p>'+action("集計状態を確認","roomMedalStatus",true,busy)+'<div id="zg-room-countdown"></div><div id="zg-gm-medals"></div>'+(gmMedalRoom===roomId&&gmMedalState?.talkSeconds===0&&!gmMedalState.finalized?(!Array.isArray(gmMedalState.midpoint)?action("疑惑速報を発表","roomMedalMidpoint",true,busy):"")+action("会話終了・最終集計","roomMedalFinalize",true,busy):"")+(hostStatus?.phase==="talk"?'<div id="zg-host-medals"></div>':''):'');
  }
