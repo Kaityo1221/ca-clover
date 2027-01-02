@@ -1,12 +1,58 @@
-<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>ゾロアークを探せ｜参加受付</title><style>body{font:18px system-ui;background:#172b36;color:white;max-width:480px;margin:40px auto;padding:20px}input,button{font:inherit;padding:12px;box-sizing:border-box;width:100%;margin:8px 0}button{background:#86efac;color:#142b22;border:0;border-radius:10px}</style><h1>ゾロアークを探せ</h1><p id="status" role="status">招待を確認しています。</p><form id="join" hidden><label>ニックネーム<input id="name" maxlength="24" required></label><button>参加する</button></form><button id="refresh" hidden>参加状態を確認</button><script type="module">
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>ゾロアークを探せ｜参加受付</title><style>body{font:18px system-ui;background:#172b36;color:white;max-width:480px;margin:40px auto;padding:20px}input,button{font:inherit;padding:12px;box-sizing:border-box;width:100%;margin:8px 0}button{background:#86efac;color:#142b22;border:0;border-radius:10px}[hidden]{display:none!important}.zg-secret{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;min-height:215px;padding:18px;background:#162438;border:1px solid #526581;border-radius:22px;text-align:center}.zg-role-reveal{background:#233a55;border-radius:12px;padding:12px;line-height:1.6}</style><h1>ゾロアークを探せ</h1><p id="status" role="status">招待を確認しています。</p><form id="join" hidden><label>ニックネーム<input id="name" maxlength="24" required></label><button>参加する</button></form><button id="refresh" hidden>参加状態を確認</button><section id="game" hidden><p id="number"></p><div id="secret" class="zg-secret" hidden></div><button id="open" hidden>お題を見る</button><button id="ack" hidden>覚えた！</button><div id="medals"></div></section><script type="module">
+import {validOwnPrompt,privateRoomPrompt} from "./zoroark-room-prompt.mjs";
+import {mountRoomMedals} from "./zoroark-room-medals.mjs";
 const endpoint="https://wgiittrvgtiosogyhfcl.supabase.co/functions/v1/zoroark-room-lite";
 const invite=location.hash.slice(1),status=document.querySelector("#status"),form=document.querySelector("#join"),refresh=document.querySelector("#refresh");
 const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,"0")).join("");
 const valid=v=>/^[a-f0-9]{64}$/.test(v||"");
-let device,session;
+let device,session,busy=false,approved=false,shown=false,epoch=0,closed=false;
+const game=document.querySelector("#game"),number=document.querySelector("#number"),secret=document.querySelector("#secret"),open=document.querySelector("#open"),ack=document.querySelector("#ack");
+const medals=mountRoomMedals(document.querySelector("#medals"),b=>call({...b,device,session}));
+function hidePrompt(){epoch++;shown=false;secret.innerHTML="";secret.hidden=true;ack.hidden=true;open.hidden=true}
+function resetGame(){medals.hide();hidePrompt();game.hidden=true;number.textContent=""}
+function showStatus(value){
+ hidePrompt();game.hidden=value.phase==="lobby";number.textContent=Number.isInteger(value.number)?value.number+"番":"";
+ if(value.phase==="talk"){status.textContent="全員がお題を覚えました！会話を始めてください。";void medals.refresh();return}
+ medals.hide();
+ if(value.phase==="ready"){
+  status.textContent=value.acknowledged?"確認済み。他の参加者をお待ちください。":"お題が届きました。本人だけが確認してください。";
+  open.hidden=Boolean(value.acknowledged);return;
+ }
+ status.textContent="参加承認済み。開始をお待ちください。";
+}
+async function promptAction(action){return (await call({action,device,session})).game}
+async function withLock(fn){
+ if(busy||closed)return;busy=true;refresh.disabled=open.disabled=ack.disabled=true;
+ try{await fn()}catch(e){hidePrompt();status.textContent=e.message;refresh.hidden=false}
+ finally{busy=false;refresh.disabled=open.disabled=ack.disabled=false}
+}
+open.onclick=()=>withLock(async()=>{
+ const generation=epoch;const value=await promptAction("promptOpen");
+ if(!validOwnPrompt(value))throw Error("お題を確認できません。");
+ if(document.hidden||generation!==epoch)return;
+ secret.innerHTML=privateRoomPrompt(value);secret.hidden=false;open.hidden=true;ack.hidden=false;shown=true;
+});
+ack.onclick=()=>withLock(async()=>{if(!shown)return;hidePrompt();showStatus(await promptAction("promptAck"))});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){hidePrompt();medals.hide()}else if(approved&&!busy)void refresh.onclick()});
+window.addEventListener("pagehide",()=>{hidePrompt();medals.hide()});
+
 async function call(body){const r=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),credentials:"omit",cache:"no-store"});const b=await r.json();if(!r.ok){const e=Error("受付できません。主催者に確認してください。");e.code=b.error;throw e;}return b}
-async function me(){try{const b=await call({action:"me",device,session});status.textContent=b.participant.state==="approved"?"参加承認済み。開始をお待ちください。":"主催者の承認をお待ちください。"}catch(e){if(e.code==="session_unavailable"){try{await call({action:"inspect",invite})}catch(x){if(x.code==="invite_unavailable"){status.textContent="ルームは閉鎖されたか、有効期限が切れました。";form.hidden=true;refresh.hidden=true;sessionStorage.removeItem("zg-session:"+invite);return}}}status.textContent=e.message}}
-refresh.onclick=me;
-form.onsubmit=async e=>{e.preventDefault();const btn=form.querySelector("button");btn.disabled=true;try{await call({action:"join",invite,name:document.querySelector("#name").value,device,session});form.hidden=true;refresh.hidden=false;await me()}catch(e){status.textContent=e.message}finally{btn.disabled=false}};
+async function me(){
+ try{
+  const b=await call({action:"me",device,session});approved=b.participant.state==="approved";
+  if(!approved){resetGame();status.textContent="主催者の承認をお待ちください。";return}
+  try{showStatus(await promptAction("promptStatus"))}catch(e){
+   resetGame();status.textContent="参加承認済み。開始をお待ちください。";
+   if(e.code!=="prompt_unavailable")throw e;
+  }
+ }catch(e){
+  approved=false;resetGame();
+  if(e.code==="session_unavailable"){try{await call({action:"inspect",invite})}catch(x){if(x.code==="invite_unavailable"){closed=true;status.textContent="ルームは閉鎖されたか、有効期限が切れました。";form.hidden=true;refresh.hidden=true;sessionStorage.removeItem("zg-session:"+invite);return}}}
+  status.textContent=e.message;
+ }
+}
+refresh.onclick=()=>withLock(me);
+setInterval(()=>{if(!document.hidden&&approved&&!closed&&!shown&&!busy)void refresh.onclick()},8000);
+form.onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;const btn=form.querySelector("button");btn.disabled=true;try{await call({action:"join",invite,name:document.querySelector("#name").value,device,session});form.hidden=true;refresh.hidden=false;await me()}catch(e){status.textContent=e.message}finally{btn.disabled=false;busy=false}};
 try{if(!valid(invite))throw Error("招待リンクが無効です。");device=localStorage.getItem("zg-device");if(!valid(device)){device=random();localStorage.setItem("zg-device",device)}const key="zg-session:"+invite;session=sessionStorage.getItem(key);if(!valid(session)){session=random();sessionStorage.setItem(key,session)}try{await call({action:"me",device,session});refresh.hidden=false;await me()}catch{await call({action:"inspect",invite});status.textContent="ニックネームを入力してください。";form.hidden=false}}catch(e){status.textContent=e.code==="invite_unavailable"?"ルームは閉鎖されたか、有効期限が切れました。":e.message}
 </script></html>

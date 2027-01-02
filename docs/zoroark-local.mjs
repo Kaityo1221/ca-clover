@@ -1,4 +1,6 @@
 import {qrSvg} from "./zoroark-qr.mjs";
+import {mountRoomMedals,medalAnnouncements} from "./zoroark-room-medals.mjs";
+import {validOwnPrompt,privateRoomPrompt} from "./zoroark-room-prompt.mjs";
 // CA Clover Pages mini game. Authorization is enforced ONLY by the Vercel API.
 // This UI never stores a bearer token and receives only a granted round.
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -76,7 +78,7 @@ function recentSave(history){try{sessionStorage.setItem("ca-zoroark-recent-v3",J
 export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
  if(!host||!gateway||typeof gateway.newRound!=="function")throw Error("GM権限を確認できません");
  ensureStyle();
- let roomLink="",roomId="",roomParticipants=[],roomMax=0;
+ let roomLink="",roomId="",roomParticipants=[],roomMax=0,roomState="lobby",roomGame=null,hostStatus=null,hostPrompt=null,promptEpoch=0;
  let destroyed=false,phase="play-style",playStyle=null,gameMode="simple",enableMimikyu=false,playMethod=null,gmJoins=false,mimikyuIndex=-1,count=6,level="all",duration=180,mode="free",round=null,player=0,visible=false,
   remaining=duration,running=false,deadline=0,topic=0,talkRound=1,vote=0,voteCounts=[],voteFinalists=null,voteRound=1,voteDecision=null,reveal=false,roundNo=0,
   busy=false,error="",history=recentLoad(),questionHands=[],questionUsed=[],cardPlayer=-1,cardCooldownUntil=0,cardAnnouncement=null,cardAnnouncementUntil=0,cardWasRunning=false,medalTotals=[],medalUsed=[],medalActor=-1,medalTarget=-1,medalWasRunning=false,midpointFired=false,midpointUntil=0,midpointNotice=null,talkElapsedMs=0,talkResumeAt=0;
@@ -171,18 +173,63 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
    '<div class="zg-hint"><strong>共通点：</strong>'+esc(round.pair.common)+'<br><strong>違い：</strong>'+esc(round.pair.difference)+'</div>'+
    action('次のゲームへ',"start",false,busy)+(playMethod==="handoff"?'':action('🪙 疑惑メダル集計へ →',"medalResults"))+action('人数設定に戻る',"reset",true);
  }
+ function roomHostCredentials(){
+  try{const h=JSON.parse(sessionStorage.getItem("zg-host:"+roomId)||"null");return h&&roomParticipants.some(p=>p.id===h.guestId&&p.state==="approved")?h:null}catch{return null}
+ }
+ async function refreshRoomGame(){
+  const result=await gateway.roomAction({action:"gmPromptStatus",roomId});
+  if(destroyed)return;
+  roomGame=result.game;roomState=roomGame.phase;
+  const h=roomHostCredentials();
+  hostStatus=h?(await gateway.roomAction({action:"promptStatus",session:h.session,device:h.device})).game:null;
+ }
+ let hostMedalControl=null,hostMedalRoom="",gmMedalState=null,gmMedalRoom="",gmMedalPolling=false;
+ function roomDistribution(){
+  if(!roomGame)return '<h2>お題配布</h2><p>配布状況を更新してください。</p>';
+  const players=roomGame.players||[];
+  const done=players.filter(p=>p.acknowledged).length;
+  return '<h2>お題配布</h2><p>確認済み '+done+' / '+players.length+'</p>'+
+   players.map(p=>'<div class="zg-hint">'+p.number+'番 '+esc(p.name)+'：'+(p.acknowledged?'覚えた！':'確認待ち')+'</div>').join("")+
+   (hostStatus?.phase==="ready"&&!hostStatus.acknowledged?'<h3>自分のお題（'+hostStatus.number+'番）</h3><div class="zg-secret">'+(hostPrompt?privateRoomPrompt(hostPrompt):'<strong>本人だけが開いてね</strong>')+'</div>'+
+    action(hostPrompt?'覚えた！':'お題を見る',hostPrompt?'hostPromptAck':'hostPromptOpen',false,busy):'')+
+   (roomGame.phase==="talk"?'<div class="zg-hint">全員がお題を覚えました！会話を始めてください。</div><h3>疑惑メダル管理</h3><p>参加者は各自の端末で投票します。</p>'+action("集計状態を確認","roomMedalStatus",true,busy)+'<div id="zg-gm-medals"></div>'+(gmMedalRoom===roomId&&gmMedalState?.talkSeconds===0&&!gmMedalState.finalized?(!Array.isArray(gmMedalState.midpoint)?action("疑惑速報を発表","roomMedalMidpoint",true,busy):"")+action("会話終了・最終集計","roomMedalFinalize",true,busy):"")+(hostStatus?.phase==="talk"?'<div id="zg-host-medals"></div>':''):'');
+ }
+ async function roomPromptAction(name){
+  if(busy||destroyed)return;
+  busy=true;error="";const epoch=++promptEpoch;render();
+  try{
+   if(name==="startRoomPrompt"){
+    const r=await gateway.roomAction({action:"gmPromptStart",roomId});if(destroyed)return;
+    roomGame=r.game;roomState=roomGame.phase;
+    await refreshRoomGame();
+   }else if(name==="refreshRoomPrompt"){hostPrompt=null;await refreshRoomGame()}
+   else{
+    const h=roomHostCredentials();if(!h)throw Error("主催者の参加情報がありません");
+    if(name==="hostPromptOpen"){
+     const r=await gateway.roomAction({action:"promptOpen",session:h.session,device:h.device});
+     if(!validOwnPrompt(r.game))throw Error("お題を確認できません");
+     if(!destroyed&&!document.hidden&&epoch===promptEpoch&&phase==="room-lobby")hostPrompt=r.game;
+    }else if(name==="hostPromptAck"){
+     hostPrompt=null;render();
+     await gateway.roomAction({action:"promptAck",session:h.session,device:h.device});
+     await refreshRoomGame();
+    }
+   }
+  }catch(e){hostPrompt=null;error=e.message||"お題配布に失敗しました"}
+  finally{busy=false;render()}
+ }
  function body(){
   if(phase.startsWith("medal-")&&phase!=="medal-summary")return medalScreen();
   if(phase==="medal-summary")return medalsResult();
   if(phase==="card-owner"||phase==="card-handoff"||phase==="card-private")return cardScreen();
  if(phase==="play-style")return '<span class="pill">PLAY STYLE</span><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2 style="margin-top:12px">遊び方を選ぶ</h2><button class="zg-btn secondary" data-act="notebook">📚 ネタ帳</button></div><p class="muted strong">どちらもCA主催者が必要です。対面手渡しでは専任GMなしも選択できます。</p><div class="zg-mode-grid"><button type="button" class="zg-mode-card" data-act="face-to-face"><span class="mode-icon">🤝</span><strong>対面</strong><span class="mode-desc">会場で集まる対面プレイ。手渡し、またはQRルームを選択。</span></button><button type="button" class="zg-mode-card manual" data-act="remote"><span class="mode-icon">🌐</span><strong>リモート</strong><span class="mode-desc">離れた場所から参加。ルーム番号を発行・入力して参加する方式を開発予定。現在は準備中。</span></button></div>';
  if(phase==="remote-entry")return '<span class="pill">🌐 REMOTE</span><h2 style="margin-top:12px">リモートは準備中</h2><div class="zg-hint" role="status">今後はGMが<strong>ルーム番号を発行</strong>し、離れた場所の参加者が<strong>ルーム番号を入力</strong>して入室する方式を予定しています。現在は番号発行・入室・リモートゲームを利用できません。</div>'+action('← 遊び方を選ぶ',"chooseStyle",true);
- if(phase==="room-lobby")return '<h2>参加受付</h2><p>参加用QRコードを読み取ってください。</p>'+qrSvg(roomLink)+'<a class="zg-btn" href="'+esc(roomLink)+'" target="_blank" rel="noopener noreferrer">参加ページ</a>'+action("参加リンクをコピー","copyRoom")+'<p>承認済み '+roomParticipants.filter(p=>p.state==="approved").length+' / '+roomMax+'</p>'+action("参加者一覧を更新","refreshRoom",true,busy)+action("ゲームメニューへ戻る","roomMenu",true,busy)+action("ルームを閉鎖する","closeRoom",true,busy)+roomParticipants.map(p=>'<div class="zg-hint"><strong>'+esc(p.display_name)+'</strong> '+esc(({pending:"承認待ち",approved:"承認済み",rejected:"却下"})[p.state]||p.state)+(p.state==="pending"&&/^[a-f0-9-]{36}$/i.test(p.id)?action("承認","approve:"+p.id,false,busy)+action("却下","reject:"+p.id,true,busy):"")+'</div>').join("")+(error?'<div role="alert">'+esc(error)+'</div>':'')+'';
+ if(phase==="room-lobby")return (roomState!=="lobby"?roomDistribution()+action("配布状況を更新","refreshRoomPrompt",true,busy):'<h2>参加受付</h2><p>参加用QRコードを読み取ってください。</p>'+qrSvg(roomLink)+'<a class="zg-btn" href="'+esc(roomLink)+'" target="_blank" rel="noopener noreferrer">参加ページ</a>'+action("参加リンクをコピー","copyRoom")+'<p>承認済み '+roomParticipants.filter(p=>p.state==="approved").length+' / '+roomMax+'</p>'+action("参加者一覧を更新","refreshRoom",true,busy)+roomParticipants.map(p=>'<div class="zg-hint"><strong>'+esc(p.display_name)+'</strong> '+esc(({pending:"承認待ち",approved:"承認済み",rejected:"却下"})[p.state]||p.state)+(p.state==="pending"&&/^[a-f0-9-]{36}$/i.test(p.id)?action("承認","approve:"+p.id,false,busy)+action("却下","reject:"+p.id,true,busy):"")+'</div>').join("")+action("お題を配布する","startRoomPrompt",false,busy||roomParticipants.filter(p=>p.state==="approved").length<3||roomParticipants.some(p=>p.state==="pending")))+action("ゲームメニューへ戻る","roomMenu",true,busy)+action("ルームを閉鎖する","closeRoom",true,busy)+(error?'<div role="alert">'+esc(error)+'</div>':'');
  if(phase==="setup")return '<span class="pill">🤝 対面 · GAME SETTINGS</span><h2 style="margin-top:12px">⚙️ ゲーム設定</h2><div class="zg-hint">人数・難易度・会話形式・時間を設定します。</div><label class="zg-label">プレイヤー人数（'+(gmJoins?"主催者を含む":"専任GMを除く")+'）</label><div class="zg-controls"><button class="zg-btn secondary" data-act="minus">−</button><strong>'+count+'</strong><button class="zg-btn secondary" data-act="plus">＋</button></div><p class="muted small center">推奨6〜8人（3〜12人）。専任GMありでは司会役を除き、GMなしでは主催者も1人に数えます。</p><label for="zg-level" class="zg-label">難易度</label><select class="zg-select" id="zg-level"><option value="all">おまかせ（42組）</option><option value="easy">初級（12組）</option><option value="normal">中級（15組）</option><option value="hard">上級（15組）</option></select><label for="zg-mode" class="zg-label">会話形式</label><select class="zg-select" id="zg-mode"><option value="free">自由トーク</option><option value="rounds">順番に2周</option></select><label for="zg-duration" class="zg-label">トーク時間</label><select class="zg-select" id="zg-duration"><option value="120">2分</option><option value="180">3分</option><option value="300">5分</option><option value="0">制限なし</option></select><h3 style="margin-top:20px">🎭 追加役職</h3><label class="zg-role-option"><input id="zg-mimikyu" type="checkbox"'+(enableMimikyu?' checked':'')+'>👻 ミミッキュ役を1名追加</label><p class="muted small">ミミッキュがゾロアークと誤認されて選ばれると単独勝利。</p>'+(error?'<div class="notice err" role="alert">'+esc(error)+'</div>':'')+action('🎮 ゲーム開始',"start",false,busy)+action('← GM選択へ戻る',"backGm",true);
  if(phase==="method-select")return '<span class="pill">🤝 対面 · PLAY METHOD</span><h2 style="margin-top:12px">プレイ方法を選ぶ</h2>'+action('📱 手渡しで遊ぶ',"chooseHandoff")+action('📲 ルームを作る',"chooseRoom",true)+'<div class="zg-hint">どちらも次に<strong>専任GMあり／なし</strong>を選びます。QRルームでは参加者の受付・承認ができます。</div>'+action('← 遊び方へ戻る',"chooseStyle",true);
  if(phase==="round-error")return '<span class="pill">🎮 ROUND RETRY</span><h2 style="margin-top:12px">お題を取得できませんでした</h2><div class="zg-hint" role="alert">'+esc(error||"通信状態を確認して再試行してください。")+'</div><p class="muted small">人数・難易度・GM設定は保持しています。</p>'+action("🔄 同じ設定で再試行","retryRound")+action("← ゲーム設定へ戻る","backSettings",true);
  if(phase==="round-loading")return '<span class="pill">🎮 ROUND PREPARATION</span><h2 style="margin-top:12px">次のゲームを準備中…</h2><div class="zg-hint" role="status" aria-live="polite">お題を安全に取得しています。画面はそのままにしてください。</div>';
- if(phase==="gm-choice")return '<span class="pill">🤝 対面 · GM</span><h2 style="margin-top:12px">専任GMを置きますか？</h2>'+(playMethod==="handoff"?'<div class="zg-hint">手渡し方式ではどちらも利用できます。<strong>GMなし</strong>ならCA主催者もプレイヤーに含めてお題を確認・投票します。主催者はプレイヤー1番を担当してください。</div>'+action('👑 GMあり：主催者は司会専任',"gmDedicated")+action('🙌 GMなし：主催者も参加',"gmPlaying",true)+'<p class="muted small">GMなしでも認証済みのCA主催者は必要です。進行は参加者が協力して行い、他人のお題・役職を開かないでください。</p>':'<div class="zg-hint">QRルームの管理権限は現在CA主催者にのみ付与されます。GMなしでは主催者も承認済み参加者として登録されます。</div>'+action('👑 GMあり：主催者は司会専任',"gmDedicated")+''+action('🙌 GMなし：主催者も参加',"gmPlaying",true)+'<p class="muted small">QRルームへの設定引き継ぎ、お題配布、参加者各自のスマホからのメダル投票・遠隔投票もまだ未接続です。</p>')+action('← 手渡し／ルーム選択に戻る',"backMethod",true);
+ if(phase==="gm-choice")return '<span class="pill">🤝 対面 · GM</span><h2 style="margin-top:12px">専任GMを置きますか？</h2>'+(playMethod==="handoff"?'<div class="zg-hint">手渡し方式ではどちらも利用できます。<strong>GMなし</strong>ならCA主催者もプレイヤーに含めてお題を確認・投票します。主催者はプレイヤー1番を担当してください。</div>'+action('👑 GMあり：主催者は司会専任',"gmDedicated")+action('🙌 GMなし：主催者も参加',"gmPlaying",true)+'<p class="muted small">GMなしでも認証済みのCA主催者は必要です。進行は参加者が協力して行い、他人のお題・役職を開かないでください。</p>':'<div class="zg-hint">QRルームの管理権限は現在CA主催者にのみ付与されます。GMなしでは主催者も承認済み参加者として登録されます。</div>'+action('👑 GMあり：主催者は司会専任',"gmDedicated")+''+action('🙌 GMなし：主催者も参加',"gmPlaying",true)+'<p class="muted small">QRルームでは承認済みの参加者へお題を配布できます。メダル投票・遠隔投票は準備中です。</p>')+action('← 手渡し／ルーム選択に戻る',"backMethod",true);
  if(phase==="pass")return '<span class="pill">お題配布 '+(player+1)+' / '+round.count+'</span><h2 style="margin-top:12px">自分のお題を確認</h2><div class="zg-hint">'+(gmJoins&&player===0?'🙌 専任GMなし：CA主催者はプレイヤー1番として参加します。自分のお題だけを確認し、次の人へ渡す前に必ず隠してください。':'プレイヤー'+(player+1)+'番だけが画面を見てください。次の人へ渡すときは必ず隠してください。')+'</div><div class="zg-secret">'+(visible?privatePrompt():'<div style="font-size:56px">🔒</div><strong>本人だけが開いてね</strong>')+'</div>'+action(visible?'覚えた！':'お題を見る',visible?'next':'show')+action('最初からやり直す','reset',true);
  if(phase==="talk")return '<span class="pill">🎤 '+(mode==="free"?"自由トーク":"順番に2周・"+talkRound+"周目")+'</span><h2 style="margin-top:12px">会話で探り合おう！</h2><p class="muted strong">全員に発言の機会を。うまく嘘を混ぜるのも作戦！</p><div class="zg-timer" data-clock>'+ (duration===0?'∞':fmt(remaining))+'</div><div class="zg-grid"><button data-act="timer" class="zg-btn secondary"'+(!duration?' disabled':'')+'>'+(running?'⏸ 一時停止':'▶ タイマー')+'</button><button data-act="extend" class="zg-btn secondary"'+(!duration?' disabled':'')+'>＋30秒</button><button data-act="topic" class="zg-btn secondary">🎤 別の話題</button><button data-act="talkRound" class="zg-btn secondary">🔁 次の周へ</button></div><div class="zg-hint">トーク補助：<strong>'+esc(topics[topic])+'</strong></div>'+
 
@@ -193,8 +240,9 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
   if(phase==="results")return resultView();
  return '<p>ゲームを準備してください</p>';
  }
- function render(){if(destroyed)return;host.innerHTML=panel();const set=(id,v)=>{const e=host.querySelector(id);if(e)e.value=String(v)};if(phase==="setup"){set("#zg-level",level);set("#zg-mode",mode);set("#zg-duration",duration)}}
- const timer=window.setInterval(()=>{if(!destroyed&&phase==="talk"&&cardAnnouncement&&Date.now()>=cardAnnouncementUntil){cardAnnouncement=null;render()}
+ function render(){if(destroyed)return;host.innerHTML=panel();const gmRoot=host.querySelector("#zg-gm-medals");if(gmRoot&&gmMedalRoom===roomId&&gmMedalState)gmRoot.append(medalAnnouncements(gmMedalState));const medalRoot=host.querySelector("#zg-host-medals");if(medalRoot){if(hostMedalRoom!==roomId||!hostMedalControl){hostMedalRoom=roomId;const id=roomId;const node=document.createElement("div");hostMedalControl={node,control:mountRoomMedals(node,b=>{const h=roomHostCredentials();if(!h||roomId!==id)throw Error("参加情報がありません");return gateway.roomAction({...b,session:h.session,device:h.device})})}}medalRoot.append(hostMedalControl.node);void hostMedalControl.control.refresh()}else if(hostMedalControl){hostMedalControl.control.hide();if(hostMedalRoom!==roomId)hostMedalControl=null;}const set=(id,v)=>{const e=host.querySelector(id);if(e)e.value=String(v)};if(phase==="setup"){set("#zg-level",level);set("#zg-mode",mode);set("#zg-duration",duration)}}
+ let lastMedalPoll=0;
+ const timer=window.setInterval(()=>{if(!destroyed&&!document.hidden&&!busy&&!gmMedalPolling&&phase==="room-lobby"&&roomGame?.phase==="talk"&&Date.now()-lastMedalPoll>=2000){lastMedalPoll=Date.now();gmMedalPolling=true;const id=roomId;void gateway.roomAction({action:"gmMedalStatus",roomId:id}).then(r=>{if(!destroyed&&roomId===id&&phase==="room-lobby"){const changed=gmMedalRoom!==id||JSON.stringify(gmMedalState)!==JSON.stringify(r.medals);gmMedalRoom=id;gmMedalState=r.medals;if(changed)render()}}).catch(()=>{}).finally(()=>{gmMedalPolling=false})}if(!destroyed&&phase==="talk"&&cardAnnouncement&&Date.now()>=cardAnnouncementUntil){cardAnnouncement=null;render()}
    if(!destroyed&&phase==="talk"&&cardCooldownUntil&&Date.now()>=cardCooldownUntil){cardCooldownUntil=0;render()}
    if(!destroyed&&phase==="talk"&&midpointNotice&&Date.now()>=midpointUntil){midpointNotice=null;render()}
    if(!destroyed&&phase==="talk"&&running&&duration){
@@ -246,7 +294,7 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
   if(name==="plus"){count=Math.min(12,count+1);render();return}
   if(name==="start"){
    if(phase==="setup"){
-    gameMode=enableMimikyu?"manual":"simple";if(playMethod==="handoff"){void begin();return}if(busy)return;busy=true;error="";render();void (async()=>{try{const room=await gateway.createRoom({gmMode:gmJoins?"playing":"dedicated",maxPlayers:count,difficulty:level,conversation:mode,talkSeconds:duration,enableMimikyu});if(destroyed)return;if(!/^[a-f0-9]{64}$/.test(room.invite))throw Error("招待キーが不正です");roomLink=new URL("./zoroark-join.html",location.href).href+"#"+room.invite;roomId=room.roomId;roomMax=count;saveRoom();if(gmJoins){if(!room.hostGuestId||!room.hostSession||!room.hostDevice)throw Error("主催者の参加情報がありません");sessionStorage.setItem("zg-host:"+roomId,JSON.stringify({guestId:room.hostGuestId,session:room.hostSession,device:room.hostDevice,expiresAt:room.expiresAt}));}phase="room-lobby";const list=await gateway.roomAction({action:"list",roomId});roomParticipants=list.participants||[];saveRoom()}catch(e){error=e.message||"ルーム作成に失敗しました"}finally{busy=false;render()}})();return;
+    gameMode=enableMimikyu?"manual":"simple";if(playMethod==="handoff"){void begin();return}if(busy)return;busy=true;error="";render();void (async()=>{try{const room=await gateway.createRoom({gmMode:gmJoins?"playing":"dedicated",maxPlayers:count,difficulty:level,conversation:mode,talkSeconds:duration,enableMimikyu});if(destroyed)return;if(!/^[a-f0-9]{64}$/.test(room.invite))throw Error("招待キーが不正です");roomLink=new URL("./zoroark-join.html",location.href).href+"#"+room.invite;roomId=room.roomId;roomMax=count;roomState="lobby";roomGame=null;hostStatus=null;hostPrompt=null;saveRoom();if(gmJoins){if(!room.hostGuestId||!room.hostSession||!room.hostDevice)throw Error("主催者の参加情報がありません");sessionStorage.setItem("zg-host:"+roomId,JSON.stringify({guestId:room.hostGuestId,session:room.hostSession,device:room.hostDevice,expiresAt:room.expiresAt}));}phase="room-lobby";const list=await gateway.roomAction({action:"list",roomId});roomParticipants=list.participants||[];saveRoom()}catch(e){error=e.message||"ルーム作成に失敗しました"}finally{busy=false;render()}})();return;
    }
    // A completed handoff game should start the next round with the same settings.
    // Also handles the results summary (if reached) without returning to setup.
@@ -258,15 +306,17 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
   if(name==="retryRound"&&phase==="round-error"){void begin();return}
   if(name==="backGm"&&(phase==="round-error"||phase==="setup")){phase="gm-choice";error="";render();return}
   if(name==="chooseHandoff"&&phase==="method-select"){playMethod="handoff";phase="gm-choice";render();return}
-  if(phase==="room-lobby"&&(name==="refreshRoom"||/^(approve|reject):[a-f0-9-]{36}$/i.test(name))){if(busy)return;busy=true;error="";render();const [op,guestId]=name.split(":");void (async()=>{try{const result=await gateway.roomAction({action:op==="refreshRoom"?"list":op,roomId,guestId});roomParticipants=result.participants||[];saveRoom()}catch(e){error=e.message||"参加者を更新できません"}finally{busy=false;render()}})();return}
+  if(phase==="room-lobby"&&["roomMedalStatus","roomMedalMidpoint","roomMedalFinalize"].includes(name)){if(busy)return;busy=true;error="";void (async()=>{try{if(name==="roomMedalFinalize"&&!confirm("会話を終了して最終集計しますか？"))return;const r=await gateway.roomAction({action:name==="roomMedalMidpoint"?"gmMedalMidpoint":name==="roomMedalFinalize"?"gmMedalFinalize":"gmMedalStatus",roomId});gmMedalRoom=roomId;gmMedalState=r.medals}catch(e){error=e.message||"集計状態を確認できません"}finally{busy=false;render()}})();return}
+  if(phase==="room-lobby"&&["startRoomPrompt","refreshRoomPrompt","hostPromptOpen","hostPromptAck"].includes(name)){void roomPromptAction(name);return}
+  if(phase==="room-lobby"&&(name==="refreshRoom"||/^(approve|reject):[a-f0-9-]{36}$/i.test(name))){if(busy)return;busy=true;error="";render();const [op,guestId]=name.split(":");void (async()=>{try{const result=await gateway.roomAction({action:op==="refreshRoom"?"list":op,roomId,guestId});roomParticipants=result.participants||[];roomState=result.room?.state||"lobby";saveRoom();if(roomState!=="lobby")await refreshRoomGame()}catch(e){error=e.message||"参加者を更新できません"}finally{busy=false;render()}})();return}
   if(name==="closeRoom"&&phase==="room-lobby"&&!busy){
    if(!confirm("ルームを閉鎖しますか？参加者は再入室できなくなります。"))return;
    busy=true;error="";render();const closingId=roomId;
-   void (async()=>{try{const result=await gateway.roomAction({action:"close",roomId:closingId});if(result.status!=="ended"||result.roomId!==closingId)throw Error("閉鎖を確認できません");try{sessionStorage.removeItem("zg-host:"+closingId)}catch{}roomId="";roomLink="";roomParticipants=[];roomMax=0;saveRoom();phase="method-select";}catch(e){error=e.message||"ルームを閉鎖できません"}finally{busy=false;render()}})();return;
+   void (async()=>{try{const result=await gateway.roomAction({action:"close",roomId:closingId});if(result.status!=="ended"||result.roomId!==closingId)throw Error("閉鎖を確認できません");try{sessionStorage.removeItem("zg-host:"+closingId)}catch{}roomId="";roomLink="";roomParticipants=[];roomMax=0;roomState="lobby";roomGame=null;hostStatus=null;hostPrompt=null;saveRoom();phase="method-select";}catch(e){error=e.message||"ルームを閉鎖できません"}finally{busy=false;render()}})();return;
   }
-  if(name==="roomMenu"&&phase==="room-lobby"&&!busy){phase="method-select";error="";render();return}
+  if(name==="roomMenu"&&phase==="room-lobby"&&!busy){hostPrompt=null;promptEpoch++;phase="method-select";error="";render();return}
   if(name==="copyRoom"&&phase==="room-lobby"){void navigator.clipboard.writeText(roomLink);return}
-  if(name==="chooseRoom"&&phase==="method-select"){if(busy)return;playMethod="room";if(!roomId){phase="gm-choice";render();return}const id=roomId;busy=true;error="";render();void (async()=>{try{const result=await gateway.roomAction({action:"list",roomId:id});if(destroyed||roomId!==id)return;const room=result.room;if(!room||room.id!==id)throw Error("ルームの一致を確認できません");if(room.state==="ended"||(room.expires_at&&Date.parse(room.expires_at)<=Date.now())){sessionStorage.removeItem("zg-host:"+id);roomId="";roomLink="";roomParticipants=[];roomMax=0;saveRoom();phase="gm-choice";return}const host=JSON.parse(sessionStorage.getItem("zg-host:"+id)||"null");if(room.gm_mode==="playing"||host){if(!host)throw Error("主催者の参加情報がありません");const me=await gateway.roomAction({action:"me",session:host.session,device:host.device});if(!me.participant||!result.participants?.some(p=>p.id===host.guestId&&p.state==="approved"))throw Error("主催者の参加状態を確認できません")}roomParticipants=result.participants||[];saveRoom();phase="room-lobby"}catch(e){error=e.message||"ルームの状態を確認できません";phase="room-lobby"}finally{busy=false;render()}})();return}
+  if(name==="chooseRoom"&&phase==="method-select"){if(busy)return;playMethod="room";if(!roomId){phase="gm-choice";render();return}const id=roomId;busy=true;error="";render();void (async()=>{try{const result=await gateway.roomAction({action:"list",roomId:id});if(destroyed||roomId!==id)return;const room=result.room;if(!room||room.id!==id)throw Error("ルームの一致を確認できません");if(room.state==="ended"||(room.expires_at&&Date.parse(room.expires_at)<=Date.now())){sessionStorage.removeItem("zg-host:"+id);roomId="";roomLink="";roomParticipants=[];roomMax=0;roomState="lobby";roomGame=null;hostStatus=null;hostPrompt=null;saveRoom();phase="gm-choice";return}const host=JSON.parse(sessionStorage.getItem("zg-host:"+id)||"null");if(room.gm_mode==="playing"||host){if(!host)throw Error("主催者の参加情報がありません");const me=await gateway.roomAction({action:"me",session:host.session,device:host.device});if(!me.participant||!result.participants?.some(p=>p.id===host.guestId&&p.state==="approved"))throw Error("主催者の参加状態を確認できません")}roomParticipants=result.participants||[];roomState=room.state;roomMax=room.max_players||roomMax;hostPrompt=null;saveRoom();phase="room-lobby";if(roomState!=="lobby")await refreshRoomGame()}catch(e){error=e.message||"ルームの状態を確認できません";phase="room-lobby"}finally{busy=false;render()}})();return}
   if(name==="backMethod"){backMethod();return}
   if((name==="gmDedicated"||name==="gmPlaying")&&phase==="gm-choice"&&(playMethod==="handoff"||playMethod==="room")){gmJoins=name==="gmPlaying";phase="setup";error="";render();return}
   if(name==="show"){visible=true;render();return}
@@ -357,7 +407,7 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
  const onTouchEnd=event=>{if(!swipeStart)return;const t=event.changedTouches?.[0],start=swipeStart;swipeStart=null;if(!t)return;const dx=t.clientX-start.x,dy=t.clientY-start.y;if(Math.abs(dx)<70||Math.abs(dy)>85)return;if(playMethod!=="handoff"&&phase==="results"&&reveal&&dx<0){phase="medal-summary";render()}else if(playMethod!=="handoff"&&phase==="medal-summary"&&dx>0){phase="results";render()}};
  const click=event=>{const b=event.target.closest("[data-act]");if(b&&host.contains(b)&&!b.disabled)act(b.dataset.act)};
  const change=event=>{if(event.target.id==="zg-level")level=event.target.value;if(event.target.id==="zg-mode")mode=event.target.value;if(event.target.id==="zg-duration"){duration=Number(event.target.value);remaining=duration}if(event.target.id==="zg-mimikyu"){enableMimikyu=Boolean(event.target.checked);render()}};
- const hidden=()=>{if(document.hidden&&phase==="pass"&&visible){visible=false;render()}if(document.hidden&&phase==="card-private"){phase="card-handoff";render()}if(document.hidden&&(phase==="medal-private"||phase==="medal-confirm")){medalTarget=-1;phase="medal-handoff";render()}};
+ const hidden=()=>{if(document.hidden){hostMedalControl?.control.hide();promptEpoch++;if(hostPrompt){hostPrompt=null;render()}}if(document.hidden&&phase==="pass"&&visible){visible=false;render()}if(document.hidden&&phase==="card-private"){phase="card-handoff";render()}if(document.hidden&&(phase==="medal-private"||phase==="medal-confirm")){medalTarget=-1;phase="medal-handoff";render()}};
  host.addEventListener("click",click);host.addEventListener("touchstart",onTouchStart);host.addEventListener("touchend",onTouchEnd);host.addEventListener("change",change);document.addEventListener("visibilitychange",hidden);
  function destroy(){if(destroyed)return;destroyed=true;clearInterval(timer);host.removeEventListener("click",click);host.removeEventListener("touchstart",onTouchStart);host.removeEventListener("touchend",onTouchEnd);host.removeEventListener("change",change);document.removeEventListener("visibilitychange",hidden)}
  render();
