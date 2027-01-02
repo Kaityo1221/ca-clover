@@ -1,14 +1,15 @@
+export function medalPlayerLabel(state,number){const name=state?.playerNames?.[String(number)];return number+'番'+(typeof name==='string'&&name.trim()?' '+name:'')}
 export function medalAnnouncements(state){
  const root=document.createElement("div");
  const add=(tag,value)=>{const e=document.createElement(tag);e.textContent=value;root.append(e)};
  if(Array.isArray(state?.midpoint)){
   add("h3","📣 疑惑速報！");
-  add("p",state.midpoint.length?"最も疑われているのは "+state.midpoint.join("・")+"番！":"まだ疑惑メダルは投げられていません");
+  add("p",state.midpoint.length?"最も疑われているのは "+state.midpoint.map(n=>medalPlayerLabel(state,n)).join("・")+"！":"まだ疑惑メダルは投げられていません");
   add("p","投票者・獲得枚数は秘密");
  }
  if(state?.finalized&&Array.isArray(state.finalTotals)){
   add("h3","🪙 疑惑メダル集計");
-  for(const p of state.finalTotals)add("p",p.number+"番："+p.total+"枚");
+  for(const p of state.finalTotals)add("p",medalPlayerLabel(state,p.number)+"："+p.total+"枚");
   add("p","投票者と投票先の組み合わせは非公開です。");
  }
  return root;
@@ -26,11 +27,11 @@ export function mountRoomMedals(root,call,onState=()=>{}, {showAnnouncements=tru
   root.append(el("p","投票先は非公開。確定後は取消できません。"));
   for(const p of state.players||[]){
    if(!Number.isInteger(p.number)||typeof p.id!=="string")continue;
-   const b=el("button",p.number+"番へ1枚");b.type="button";b.className="zg-btn secondary";
+   const b=el("button",medalPlayerLabel(state,p.number)+"へ1枚");b.type="button";b.className="zg-btn secondary";
    b.disabled=busy||Boolean(pending&&pending.targetId!==p.id);
    b.onclick=async()=>{
     if(busy)return;
-    if(!pending){if(!confirm(p.number+"番へ1枚渡しますか？ 確定後は取消できません。"))return;pending={targetId:p.id,requestId:crypto.randomUUID()}}
+    if(!pending){if(!confirm(medalPlayerLabel(state,p.number)+"へ1枚渡しますか？ 確定後は取消できません。"))return;pending={targetId:p.id,requestId:crypto.randomUUID()}}
     const g=generation;busy=true;render();
     try{const r=await call({action:"medalAward",...pending});if(g!==generation)return;state=r.medals;onState(state);pending=null}
     catch(e){if(g===generation){root.append(el("p","送信結果を確認できません。同じ相手への再送で確認してください。"));}}

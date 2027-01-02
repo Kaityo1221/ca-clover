@@ -1,5 +1,5 @@
 import {qrSvg} from "./zoroark-qr.mjs";
-import {mountRoomMedals,medalAnnouncements} from "./zoroark-room-medals.mjs?v=20270102-announcement-v1";
+import {mountRoomMedals,medalAnnouncements} from "./zoroark-room-medals.mjs?v=20270102-medal-names-v1";
 import {mountRoomCountdown} from "./zoroark-room-countdown.mjs?v=20270102-countdown-v1";
 import {validOwnPrompt,privateRoomPrompt} from "./zoroark-room-prompt.mjs";
 // CA Clover Pages mini game. Authorization is enforced ONLY by the Vercel API.
