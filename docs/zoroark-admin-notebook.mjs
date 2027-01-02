@@ -14,20 +14,24 @@ export function mountAdminNotebook({host,gateway,onBack,onCreate}){
  const picker=makePokemonPickerV8();
  const style=document.createElement("style");
  style.textContent=".zad{max-width:840px;margin:0 auto}.zad .card{margin:10px 0}.zad button{min-height:42px;padding:9px 12px;font:inherit;font-weight:800;border-radius:11px;background:#d9f99d;color:#365314;border:1px solid #84cc16}.zad button[aria-pressed=true]{background:#84cc16}.zad button:disabled{opacity:.55}.zad .actions,.zad .filters{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.zad article{border:1px solid #bef264;background:#fff;border-radius:15px;margin:10px 0;padding:13px;overflow-wrap:anywhere}.zad .meta{font-size:12px;color:#64748b}.zad input,.zad textarea,.zad select{display:block;width:100%;font:inherit;font-size:16px;padding:10px;border:1px solid #bef264;border-radius:8px;box-sizing:border-box}.zad label{display:block;font-weight:800;margin:11px 0 5px}.zad textarea{min-height:80px}.zad .msg{padding:11px;border-radius:10px;background:#fef9c3}.zad button:focus-visible{outline:3px solid #365314;outline-offset:2px}";
+ style.textContent+=".zad .duplicate{border-color:#dc2626;background:#fff1f2}.zad .duplicate-msg{color:#991b1b;font-weight:800}";
  document.head.append(style);
+ const pairKey=(a,b)=>[a,b].map(v=>String(v??"").normalize("NFKC").trim().toLocaleLowerCase("ja-JP")).sort().join("|");
+ const duplicatePublished=x=>rows.some(p=>p.status==="published"&&String(p.id)!==String(x.id)&&pairKey(p.a,p.b)===pairKey(x.a,x.b));
  const fields=["a","b","aNo","bNo","common","difference","level"];
  function entryView(x){
   const acts=["pending","approved"].includes(x.status)?["published","rejected","deleted"]:x.status==="rejected"?["published","deleted"]:x.status==="published"?["deleted"]:[];
   const active=info?.runtimeEnabled===true&&x.status==="published"&&info.liveIds?.includes(x.id);
-  return '<article><h3>#'+esc(x.id)+' · '+esc(x.a)+' × '+esc(x.b)+'</h3>'+
+  const duplicate=x.status!=="published"&&duplicatePublished(x);
+  return '<article'+(duplicate?' class="duplicate"':"")+'><h3>#'+esc(x.id)+' · '+esc(x.a)+' × '+esc(x.b)+'</h3>'+
    '<p class="meta">投稿者ID：'+esc(x.submitted_by)+'　難易度：'+esc(levels[x.level]||"")+
    '　審査：'+esc(statuses[x.status]||"不明")+'</p>'+
    '<p><b>共通点：</b>'+esc(x.common)+'</p><p><b>違い：</b>'+esc(x.difference)+'</p>'+
    '<p class="meta">公開版：'+esc(x.version)+' · 編集版：'+esc(x.edit_revision)+
    ' · 実出題：'+(active?"反映候補":"未反映／出題OFF／未照合")+'</p>'+
+   (duplicate?'<p class="duplicate-msg" role="alert">この組み合わせは既に承認されています。</p>':"")+
    '<div class="actions">'+
-   
-   acts.map(target=>'<button data-act="move-status" data-target="'+target+'" data-id="'+esc(x.id)+'" '+(busy?'disabled':'')+'>'+esc(destinations[target])+'</button>').join("")+
+   acts.map(target=>'<button data-act="move-status" data-target="'+target+'" data-id="'+esc(x.id)+'" '+((busy||(target==="published"&&(duplicate||loading||!info)))?'disabled':'')+'>'+esc(destinations[target])+'</button>').join("")+
    '</div></article>';
  }
  function render(){
@@ -41,7 +45,7 @@ export function mountAdminNotebook({host,gateway,onBack,onCreate}){
     ' · 実ゲーム読み取り '+(info.runtimeEnabled?"ON（候補）":"OFF")+
     ' · 公開操作 '+(info.publishEnabled?"許可":"停止")+'</p>':'')+
    (message?'<p class="msg" role="status">'+esc(message)+'</p>':'')+
-   (error?'<p class="msg" role="alert">'+esc(error)+'</p>':'')+'</section>'+
+   (error?'<p class="msg'+(error==="この組み合わせは既に承認されています。"?" duplicate-msg":"")+'" role="alert">'+esc(error)+'</p>':'')+'</section>'+
    (editing?'<section class="card"><h2>#'+esc(editing.id)+' の内容を編集</h2>'+
     '<p>'+(editing.status==="published"?"公開状態を維持して版番号を更新します。":"保存すると審査待ちに戻ります。")+'</p>'+
     '<div class="actions"><button data-pick="a" type="button">ポケモンA: '+esc(editForm.a)+'</button>'+
@@ -73,6 +77,7 @@ export function mountAdminNotebook({host,gateway,onBack,onCreate}){
   if(busy)return;
   const row=rows.find(x=>String(x.id)===String(id));
   if(!row||action!=="move-status"||!TARGETS.includes(target)||!["pending","approved","rejected","published"].includes(row.status))return;
+  if(target==="published"&&(loading||!info||duplicatePublished(row))){error=duplicatePublished(row)?"この組み合わせは既に承認されています。":"サーバーと照合してください。";render();return}
   const note=target==="published"?"新しいゲームの出題候補として公開します。":
    target==="deleted"?"DBから完全削除します。元に戻せません。":"投稿内容を変えず分類を移します。";
   if(!window.confirm("「"+row.a+" × "+row.b+"」\n"+(statuses[row.status]||"旧状態")+" → "+statuses[target]+"\n"+note))return;
@@ -85,7 +90,7 @@ export function mountAdminNotebook({host,gateway,onBack,onCreate}){
     throw Error("サーバーが移動結果を確認できませんでした");
    message=target==="published"?(result.liveInGame?"承認しました。出題候補に追加されました。":"承認しました。出題連携は未有効です。"):target==="deleted"?"削除しました。":"却下しました。";
    await refresh();
-  }catch(e){error="審査操作が完了していません："+(e.message||"通信エラー");info=null}
+  }catch(e){if(e.message==="published_pair_conflict"){await refresh();error="この組み合わせは既に承認されています。"}else{error="審査操作が完了していません："+(e.message||"通信エラー");info=null}}
   busy=false;render();
  }
  async function save(){
