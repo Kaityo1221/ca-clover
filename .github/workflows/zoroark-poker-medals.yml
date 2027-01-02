@@ -1,0 +1,26 @@
+name: Zoroark poker medals delta
+on:
+  push:
+    branches: [feature/zoroark-poker-medals-20270102]
+    paths: ['.github/workflows/zoroark-poker-medals.yml']
+permissions:
+  contents: read
+jobs:
+  delta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          set -o pipefail
+          node --check docs/zoroark-local.mjs
+          node --check docs/zoroark-room-medals.mjs
+          node scripts/ci/test-zoroark-poker-medals.mjs | tee poker.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: poker-delta
+          path: poker.log
+          retention-days: 3
