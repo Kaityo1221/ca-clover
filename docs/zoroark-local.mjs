@@ -91,7 +91,8 @@ export function mountZoroark({host,gateway,onBack,onNotebook}){
    action('会話に戻る',"closeQuestionOverlay",true)+'</div></div>';
  }
  function privatePrompt(){
-   return '<span style="font-weight:800;font-size:18px">あなたのお題</span><strong class="zg-private-name" style="color:#fde047;font-size:clamp(32px,9vw,56px);line-height:1.2;overflow-wrap:anywhere;margin:20px 0">'+esc(round.prompts[player])+'</strong><div style="background:#263e50;border-radius:14px;padding:12px;width:100%;box-sizing:border-box;font-size:15px;line-height:1.6">他の人にばれないように、<br><strong style="color:#86efac;font-size:18px">自分だけで覚えてね！</strong></div>';
+   const mimikyuNotice=gameMode==="manual"&&mimikyuIndex>=0&&player===mimikyuIndex?'<div class="zg-role-reveal" style="box-sizing:border-box"><span class="zg-role-name">あなたはミミッキュです</span><span class="zg-role-desc">ゾロアークのふりをして、村人達を欺こう。</span></div>':"";
+   return mimikyuNotice+'<span style="font-weight:800;font-size:18px">あなたのお題</span><strong class="zg-private-name" style="color:#fde047;font-size:clamp(32px,9vw,56px);line-height:1.2;overflow-wrap:anywhere;margin:20px 0">'+esc(round.prompts[player])+'</strong><div style="background:#263e50;border-radius:14px;padding:12px;width:100%;box-sizing:border-box;font-size:15px;line-height:1.6">他の人にばれないように、<br><strong style="color:#86efac;font-size:18px">自分だけで覚えてね！</strong></div>';
  }
 
 

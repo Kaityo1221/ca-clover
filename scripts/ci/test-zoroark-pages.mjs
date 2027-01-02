@@ -51,7 +51,7 @@ assert.ok(moduleSource.includes('i!==value.wolf'),"Mimikyu never receives the wo
 assert.ok(moduleSource.includes('crypto.getRandomValues'),"additional role uses secure random source");
 assert.ok(moduleSource.includes('if(name==="backSettings")'),"player can return to unified settings");
 assert.ok(moduleSource.includes('typeof gateway.newRound!=="function"'),"CA auth remains mandatory without a dedicated GM");
-assert.ok(index.includes("zoroark-local.mjs?v=20270101-prompt-only"),"private prompt module cache refreshed");
+assert.ok(index.includes("zoroark-local.mjs?v=20270102-mimikyu-notice"),"private prompt module cache refreshed");
 assert.ok(moduleSource.includes('phase==="card-private"'),"private question screen is present");
 assert.ok(moduleSource.includes('phase==="card-handoff"'),"private handoff mask is present");
 assert.ok(moduleSource.includes('questionHands=Array.from({length:count},()=>Array.from({length:5},drawQuestion))'),"each player gets five cards");
@@ -71,7 +71,7 @@ assert.ok(moduleSource.includes('voteFinalists=result.candidates'),"Mimikyu runo
 assert.ok(moduleSource.includes('visible?privatePrompt()'),"manual mode role reveal is retained");
 assert.ok(moduleSource.includes('(visible?privatePrompt()'),"private roles only render after a player opens the hidden topic");
 assert.ok(!moduleSource.includes('役職は表示せず、自分のお題だけを本人に表示します'),"unnecessary setup explanation removed");
-assert.ok(!moduleSource.match(/function privatePrompt\(\)\{[\s\S]*?\n \}/)?.[0].includes("zg-role-reveal"),"private prompt has no role box");
+assert.ok(moduleSource.match(/function privatePrompt\(\)\{[\s\S]*?\n \}/)?.[0].includes('gameMode==="manual"&&mimikyuIndex>=0&&player===mimikyuIndex'),"private prompt only reveals the Mimikyu notice to its assigned player");
 assert.ok(moduleSource.includes('esc(round.prompts[player])'),"topic escaped before DOM");
 assert.ok(moduleSource.includes('return destroy;'),"timer and handlers cleanup");
 assert.ok(nav.includes("data-open-zoroark"),"existing game list card");
@@ -211,7 +211,18 @@ assert.equal(roundCallCount,0,"choosing handoff does not generate a round");
 tap("gmDedicated");
 await new Promise(resolve=>setImmediate(resolve));
 assert.ok(fakeHost.innerHTML.includes("自分のお題を確認"),"round starts with private prompts");
-for(let i=0;i<6;i++){tap("show");tap("next")}
+let mimikyuNotices=0;
+for(let i=0;i<6;i++){
+ assert.ok(!fakeHost.innerHTML.includes("あなたはミミッキュです"),"locked handoff hides notice");
+ tap("show");
+ if(fakeHost.innerHTML.includes("あなたはミミッキュです")){
+  mimikyuNotices++;assert.notEqual(i,fakeRound.wolf,"wolf cannot see Mimikyu notice");
+  assert.ok(fakeHost.innerHTML.includes("ゾロアークのふりをして、村人達を欺こう。"),"exact Mimikyu instruction");
+ }
+ assert.ok(!fakeHost.innerHTML.includes("あなたの役職")&&!fakeHost.innerHTML.includes("🦊 ゾロアーク"),"original role labels stay hidden");
+ tap("next");
+}
+assert.equal(mimikyuNotices,1,"only one assigned player sees the Mimikyu notice");
 assert.ok(fakeHost.innerHTML.includes("会話で探り合おう"),"all six prompts complete");
 assert.ok(fakeHost.innerHTML.includes("質問カードを使う"),"cards are available in manual talk phase");
 tap("timer");
