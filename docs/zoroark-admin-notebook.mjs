@@ -17,6 +17,7 @@ export function mountAdminNotebook({host,gateway,onBack,onCreate}){
  style.textContent+=".zad .duplicate{border-color:#dc2626;background:#fff1f2}.zad .duplicate-msg{color:#991b1b;font-weight:800}";
  document.head.append(style);
  const pairKey=(a,b)=>[a,b].map(v=>String(v??"").normalize("NFKC").trim().toLocaleLowerCase("ja-JP")).sort().join("|");
+ const samePokemon=x=>!!x?.a?.trim()&&!!x?.b?.trim()&&pairKey(x.a,x.a)===pairKey(x.b,x.b);
  const duplicatePublished=x=>rows.some(p=>p.status==="published"&&String(p.id)!==String(x.id)&&pairKey(p.a,p.b)===pairKey(x.a,x.b));
  const fields=["a","b","aNo","bNo","common","difference","level"];
  function entryView(x){
@@ -48,13 +49,14 @@ export function mountAdminNotebook({host,gateway,onBack,onCreate}){
    (error?'<p class="msg'+(error==="この組み合わせは既に承認されています。"?" duplicate-msg":"")+'" role="alert">'+esc(error)+'</p>':'')+'</section>'+
    (editing?'<section class="card"><h2>#'+esc(editing.id)+' の内容を編集</h2>'+
     '<p>'+(editing.status==="published"?"公開状態を維持して版番号を更新します。":"保存すると審査待ちに戻ります。")+'</p>'+
-    '<div class="actions"><button data-pick="a" type="button">ポケモンA: '+esc(editForm.a)+'</button>'+
-    '<button data-pick="b" type="button">ポケモンB: '+esc(editForm.b)+'</button></div>'+
+    '<div class="actions"><button data-pick="a" type="button"'+(samePokemon(editForm)?' class="duplicate"':'')+'>ポケモンA: '+esc(editForm.a)+'</button>'+
+    '<button data-pick="b" type="button"'+(samePokemon(editForm)?' class="duplicate"':'')+'>ポケモンB: '+esc(editForm.b)+'</button></div>'+
+    (samePokemon(editForm)?'<p class="duplicate-msg" role="alert">同じポケモンは選択できません。</p>':'')+
     ['common','difference'].map(k=>'<label for="zad-'+k+'">'+(k==="common"?"共通点":"違う部分")+'</label>'+
      '<textarea data-field="'+k+'" id="zad-'+k+'" maxlength="500">'+esc(editForm[k])+'</textarea>').join("")+
     '<label for="zad-level">難易度</label><select id="zad-level" data-field="level">'+
      Object.entries(levels).map(([v,label])=>'<option value="'+v+'" '+(editForm.level===v?'selected':'')+'>'+label+'</option>').join("")+'</select>'+
-    '<div class="actions"><button data-save '+(busy?'disabled':'')+'>編集内容を確認して保存</button>'+
+    '<div class="actions"><button data-save '+((busy||samePokemon(editForm))?'disabled':'')+'>編集内容を確認して保存</button>'+
     '<button data-cancel>キャンセル</button></div></section>':"")+
    '<section class="card"><h2>お題一覧</h2><div class="filters">'+
    Object.entries({pending:"承認待ち",published:"承認済み",rejected:"却下済み",all:"全件"}).map(([v,label])=>
@@ -96,7 +98,7 @@ export function mountAdminNotebook({host,gateway,onBack,onCreate}){
  async function save(){
   if(busy||!editing)return;
   if(!editForm.a?.trim()||!editForm.b?.trim()||
-     editForm.a.normalize("NFKC")===editForm.b.normalize("NFKC")||
+     samePokemon(editForm)||
      !editForm.common?.trim()||!editForm.difference?.trim()){
    error="2匹のポケモン、共通点、違う部分を確認してください";render();return;
   }
