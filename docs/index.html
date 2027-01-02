@@ -108,7 +108,15 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       const {data,error}=await client.auth.getSession();
       if(error||!data.session?.access_token||data.session.user.id!==session.user.id)throw Error("再ログインしてください。");
       const res=await fetch(SUPABASE_URL+"/functions/v1/zoroark-room-lite",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+data.session.access_token},body:JSON.stringify(input),cache:"no-store",credentials:"omit"});
-      const body=await res.json().catch(()=>({}));if(!res.ok)throw Error("ルームを作成できません。");return body;
+      const body=await res.json().catch(()=>({}));
+      if(!res.ok){
+        if(input.action==="gmPromptStart"){
+          const messages={prompt_unavailable:"お題配布機能が利用できません。管理者にご確認ください。",round_unavailable:"お題を取得できません。時間をおいて再試行してください。",roster_not_ready:"参加者の承認状況を更新してください。",room_not_owned:"このルームを開始する権限がありません。"};
+          throw Error(Object.prototype.hasOwnProperty.call(messages,body.error)?messages[body.error]:"ゲームを開始できません。時間をおいて再試行してください。");
+        }
+        throw Error(input.action==="create"?"ルームを作成できません。":"ルームの操作に失敗しました。");
+      }
+      return body;
     },
     async newRound(input){
       if(!session?.user?.id || !["ca","admin"].includes(profile?.role))throw Error("CAまたはADMINのみゲームマスターになれます。");
@@ -989,7 +997,7 @@ window.CAAuth72.install(client,{onExpire:function(){session=null;profile=null;re
       app.innerHTML='<section class="card"><h2>🦊 ゲームの準備中…</h2></section>';
       const host=app;
       try{
-        const module=await import("./zoroark-local.mjs?v=20270102-room-prompt-v1");
+        const module=await import("./zoroark-local.mjs?v=20270102-room-prompt-v2");
         if(token!==renderToken||!host.isConnected)return;
         zoroarkLeave=module.mountZoroark({host,gateway:zoroarkGateway,ownerId:session.user.id,onBack:function(){go("my")},onNotebook:function(){go(profile.role==="admin"?"zoroark-review":"zoroark-submit")}});
       }catch(_err){if(token===renderToken)app.innerHTML='<section class="card"><h2>ゲームを起動できません</h2><p>画面を再読み込みしてください。</p><button class="btn section" id="gameBack">戻る</button></section>';const b=document.getElementById("gameBack");if(b)b.onclick=function(){go("my")}}
