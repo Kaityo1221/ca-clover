@@ -253,7 +253,7 @@ assert.ok(fakeHost.innerHTML.includes("村人側の勝利！"),"integrated quest
 tap("reset");
 handlers.change({target:{id:"zg-mimikyu",checked:false}});
 assert.ok(!fakeHost.innerHTML.includes('zg-show-roles'),"role display switch does not reappear after reset");
-tap("chooseHandoff");tap("gmPlaying");tap("start");
+tap("backGm");tap("gmPlaying");tap("start");
 await new Promise(resolve=>setImmediate(resolve));
 assert.ok(fakeHost.innerHTML.includes("CA主催者はプレイヤー1番"),"GM-less CA host is a real player");
 assert.ok(!fakeHost.innerHTML.includes("あなたの役職"),"private role is not visible until the player opens the prompt");
