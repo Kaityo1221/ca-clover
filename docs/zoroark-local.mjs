@@ -413,7 +413,7 @@ export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
  const change=event=>{if(event.target.id==="zg-level")level=event.target.value;if(event.target.id==="zg-mode")mode=event.target.value;if(event.target.id==="zg-duration"){duration=Number(event.target.value);remaining=duration}if(event.target.id==="zg-mimikyu"){enableMimikyu=Boolean(event.target.checked);render()}};
  const hidden=()=>{if(document.hidden){gmShow.hide();hostMedalControl?.control.hide();promptEpoch++;if(hostPrompt){hostPrompt=null;render()}}if(document.hidden&&phase==="pass"&&visible){visible=false;render()}if(document.hidden&&phase==="card-private"){phase="card-handoff";render()}if(document.hidden&&(phase==="medal-private"||phase==="medal-confirm")){medalTarget=-1;phase="medal-handoff";render()}};
  host.addEventListener("click",click);host.addEventListener("touchstart",onTouchStart);host.addEventListener("touchend",onTouchEnd);host.addEventListener("change",change);document.addEventListener("visibilitychange",hidden);
- function destroy(){if(destroyed)return;destroyed=true;roomCountdown.destroy();clearInterval(timer);host.removeEventListener("click",click);host.removeEventListener("touchstart",onTouchStart);host.removeEventListener("touchend",onTouchEnd);host.removeEventListener("change",change);document.removeEventListener("visibilitychange",hidden)}
+ function destroy(){if(destroyed)return;destroyed=true;gmShow.hide();hostMedalControl?.control.hide();roomCountdown.destroy();clearInterval(timer);host.removeEventListener("click",click);host.removeEventListener("touchstart",onTouchStart);host.removeEventListener("touchend",onTouchEnd);host.removeEventListener("change",change);document.removeEventListener("visibilitychange",hidden)}
  render();
  return destroy;
 }
