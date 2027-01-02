@@ -1,0 +1,12 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>ゾロアークを探せ｜参加受付</title><style>body{font:18px system-ui;background:#172b36;color:white;max-width:480px;margin:40px auto;padding:20px}input,button{font:inherit;padding:12px;box-sizing:border-box;width:100%;margin:8px 0}button{background:#86efac;color:#142b22;border:0;border-radius:10px}</style><h1>ゾロアークを探せ</h1><p id="status" role="status">招待を確認しています。</p><form id="join" hidden><label>ニックネーム<input id="name" maxlength="24" required></label><button>参加する</button></form><button id="refresh" hidden>参加状態を確認</button><script type="module">
+const endpoint="https://wgiittrvgtiosogyhfcl.supabase.co/functions/v1/zoroark-room-lite";
+const invite=location.hash.slice(1),status=document.querySelector("#status"),form=document.querySelector("#join"),refresh=document.querySelector("#refresh");
+const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,"0")).join("");
+const valid=v=>/^[a-f0-9]{64}$/.test(v||"");
+let device,session;
+async function call(body){const r=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),credentials:"omit",cache:"no-store"});const b=await r.json();if(!r.ok)throw Error("受付できません。主催者に確認してください。");return b}
+async function me(){try{const b=await call({action:"me",device,session});status.textContent=b.participant.state==="approved"?"参加承認済み。開始をお待ちください。":"主催者の承認をお待ちください。"}catch(e){status.textContent=e.message}}
+refresh.onclick=me;
+form.onsubmit=async e=>{e.preventDefault();const btn=form.querySelector("button");btn.disabled=true;try{await call({action:"join",invite,name:document.querySelector("#name").value,device,session});form.hidden=true;refresh.hidden=false;await me()}catch(e){status.textContent=e.message}finally{btn.disabled=false}};
+try{if(!valid(invite))throw Error("招待リンクが無効です。");device=localStorage.getItem("zg-device");if(!valid(device)){device=random();localStorage.setItem("zg-device",device)}const key="zg-session:"+invite;session=sessionStorage.getItem(key);if(!valid(session)){session=random();sessionStorage.setItem(key,session)}try{await call({action:"me",device,session});refresh.hidden=false;await me()}catch{await call({action:"inspect",invite});status.textContent="ニックネームを入力してください。";form.hidden=false}}catch(e){status.textContent=e.message}
+</script></html>
