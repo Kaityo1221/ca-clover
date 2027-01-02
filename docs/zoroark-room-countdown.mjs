@@ -25,5 +25,5 @@ export function mountRoomCountdown(root){
   if(hint.textContent!==message)hint.textContent=message;
  }
  function hide(){if(timer!==null)clearInterval(timer);timer=null;state=null;panel.hidden=true;}
- return {update(value){if(!value||![0,120,180,300].includes(value.talkSeconds)){hide();return}state=value;server=parse(value.serverNow);anchor=performance.now();panel.hidden=false;tick();if(timer===null)timer=setInterval(tick,250)},hide,destroy(){hide();panel.remove()}};
+ return {update(value){if(!value||![0,120,180,300].includes(value.talkSeconds)){hide();return}const next=parse(value.serverNow);const same=state&&state.talkStartedAt===value.talkStartedAt;if(same&&Number.isFinite(server)&&Number.isFinite(next)&&next<server)return;if(!same||next!==server){server=next;anchor=performance.now()}state=value;panel.hidden=false;tick();if(timer===null)timer=setInterval(tick,250)},hide,destroy(){hide();panel.remove()}};
 }
