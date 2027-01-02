@@ -14,13 +14,13 @@ export function medalAnnouncements(state){
  return root;
 }
 // Shared private medal controls for QR guests and playing hosts.
-export function mountRoomMedals(root,call,onState=()=>{}){
+export function mountRoomMedals(root,call,onState=()=>{}, {showAnnouncements=true}={}){
  let busy=false, state=null, pending=null, generation=0;
  const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n};
  function render(){
   root.replaceChildren();if(!state)return;
   root.append(el("h3","🪙 疑惑メダル"),el("p","残り "+state.remaining+" / 3枚"));
-  root.append(medalAnnouncements(state));
+  if(showAnnouncements)root.append(medalAnnouncements(state));
   if(state.finalized){root.append(el("p","受付終了"));return}
   if(!state.remaining&&!pending)return;
   root.append(el("p","投票先は非公開。確定後は取消できません。"));
