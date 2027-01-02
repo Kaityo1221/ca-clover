@@ -20,6 +20,7 @@ export function mountCANotebook({host,gateway,onBack,adminCreate=false}){
  async function checkPair(){
   const ticket=++pairRequest;error="";
   if(!chosen[0]||!chosen[1]){pairState="idle";draw();return}
+  if(normalize(chosen[0].jp).trim()===normalize(chosen[1].jp).trim()){pairState="same";draw();return}
   pairState="checking";draw();
   try{const r=await gateway.request("POST",{action:"check-pair",a:chosen[0].jp,b:chosen[1].jp});
    if(typeof r?.duplicate!=="boolean")throw Error("invalid check");
@@ -45,8 +46,8 @@ export function mountCANotebook({host,gateway,onBack,adminCreate=false}){
   return '<main class="zim">'+header(editing?"メモを編集":"新しい組み合わせを作成")+
    '<section class="card section zim-form"><h2>'+(editing?"✏️ 自作メモを編集":"✨ ネタを新しく作る")+'</h2>'+
    '<p class="muted small">'+(adminCreate?"登録後すぐに承認し、次回以降の出題候補に追加します。":"会長へ投稿し、承認後にゲームへ反映されます。")+'</p>'+
-   '<div class="zim-pair">'+chosen.map((p,i)=>'<button type="button" class="zim-poke'+(pairState==="duplicate"?" duplicate":"")+'" data-choose="'+i+'"><small>ポケモン'+(i?"B":"A")+'</small>'+(artwork(p)?'<img src="'+artwork(p)+'" alt="" width="88" height="88" referrerpolicy="no-referrer" decoding="async">':'')+'<span class="zim-poke-name">'+clean(p?.jp||"選択する")+'</span></button>').join('<b style="text-align:center">×</b>')+'</div>'+
-   (pairState==="duplicate"?'<p class="zim-duplicate" role="alert">この組み合わせは登録済みです。</p>':pairState==="checking"?'<p role="status">登録状況を確認中…</p>':pairState==="failed"?'<p class="zim-msg" role="alert">登録状況を確認できません。 <button type="button" data-retry-pair class="zim-act alt">再確認</button></p>':"")+
+   '<div class="zim-pair">'+chosen.map((p,i)=>'<button type="button" class="zim-poke'+((pairState==="duplicate"||pairState==="same")?" duplicate":"")+'" data-choose="'+i+'"><small>ポケモン'+(i?"B":"A")+'</small>'+(artwork(p)?'<img src="'+artwork(p)+'" alt="" width="88" height="88" referrerpolicy="no-referrer" decoding="async">':'')+'<span class="zim-poke-name">'+clean(p?.jp||"選択する")+'</span></button>').join('<b style="text-align:center">×</b>')+'</div>'+
+   (pairState==="same"?'<p class="zim-duplicate" role="alert">同じポケモンは選択できません。</p>':pairState==="duplicate"?'<p class="zim-duplicate" role="alert">この組み合わせは登録済みです。</p>':pairState==="checking"?'<p role="status">登録状況を確認中…</p>':pairState==="failed"?'<p class="zim-msg" role="alert">登録状況を確認できません。 <button type="button" data-retry-pair class="zim-act alt">再確認</button></p>':"")+
    '<label class="zim-label" for="zim-note">似ている部分・共通点</label>'+
    '<textarea id="zim-note" class="zim-input zim-note" maxlength="500" placeholder="例：2匹とも尻尾が長い">'+clean(draftCommon)+'</textarea>'+
    '<label class="zim-label" for="zim-difference">違う部分</label>'+
