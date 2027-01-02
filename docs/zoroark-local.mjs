@@ -73,13 +73,16 @@ function ensureStyle(){
 function fmt(sec){const v=Math.max(0,Math.ceil(sec));return String(Math.floor(v/60)).padStart(2,"0")+":"+String(v%60).padStart(2,"0")}
 function recentLoad(){try{const v=JSON.parse(sessionStorage.getItem("ca-zoroark-recent-v3")||"[]");return Array.isArray(v)?v.filter(x=>typeof x==="string"&&/^[a-z][0-9]{2,4}$/.test(x)).slice(-6):[]}catch{return []}}
 function recentSave(history){try{sessionStorage.setItem("ca-zoroark-recent-v3",JSON.stringify(history.slice(-6)))}catch{}}
-export function mountZoroark({host,gateway,onBack,onNotebook}){
+export function mountZoroark({host,gateway,onBack,onNotebook,ownerId}){
  if(!host||!gateway||typeof gateway.newRound!=="function")throw Error("GM権限を確認できません");
  ensureStyle();
  let roomLink="",roomId="",roomParticipants=[],roomMax=0;
  let destroyed=false,phase="play-style",playStyle=null,gameMode="simple",enableMimikyu=false,playMethod=null,gmJoins=false,mimikyuIndex=-1,count=6,level="all",duration=180,mode="free",round=null,player=0,visible=false,
   remaining=duration,running=false,deadline=0,topic=0,talkRound=1,vote=0,voteCounts=[],voteFinalists=null,voteRound=1,voteDecision=null,reveal=false,roundNo=0,
   busy=false,error="",history=recentLoad(),questionHands=[],questionUsed=[],cardPlayer=-1,cardCooldownUntil=0,cardAnnouncement=null,cardAnnouncementUntil=0,cardWasRunning=false,medalTotals=[],medalUsed=[],medalActor=-1,medalTarget=-1,medalWasRunning=false,midpointFired=false,midpointUntil=0,midpointNotice=null,talkElapsedMs=0,talkResumeAt=0;
+ const roomKey=ownerId?"zg-room-v10:"+ownerId:null;
+ function saveRoom(){if(!roomKey)return;try{if(roomId)sessionStorage.setItem(roomKey,JSON.stringify({roomId,roomLink,roomMax,roomParticipants}));else sessionStorage.removeItem(roomKey)}catch{}}
+ if(roomKey){try{const saved=JSON.parse(sessionStorage.getItem(roomKey)||"null");if(saved&&/^[a-f0-9-]{36}$/i.test(saved.roomId)&&typeof saved.roomLink==="string"&&Array.isArray(saved.roomParticipants)){const link=new URL(saved.roomLink);if(link.origin===location.origin&&/^[a-f0-9]{64}$/.test(link.hash.slice(1))){roomId=saved.roomId;roomLink=saved.roomLink;roomMax=saved.roomMax;roomParticipants=saved.roomParticipants;}}}catch{}}
  const panel=()=>'<div class="zg"><section class="card hero"><div class="zg-head"><button data-act="back" type="button" class="zg-btn secondary">← ミニゲーム一覧へ戻る</button><span class="pill">🦊 CA主催者専用</span></div><h1 style="margin-top:13px">🎭 ゾロアークを探せ！</h1><p class="muted strong">対面なら手渡し／ルーム作成を選んでからゲーム設定へ。リモートは準備中。</p></section><section class="zg-panel">'+body()+'</section>'+questionOverlay()+midpointOverlay()+'</div>';
  function action(text,id,other=false,disabled=false){return '<button type="button" data-act="'+id+'" class="zg-btn'+(other?' secondary':'')+' zg-full"'+(disabled?' disabled':'')+'>'+text+'</button>'}
  function questionOverlay(){
@@ -243,7 +246,7 @@ export function mountZoroark({host,gateway,onBack,onNotebook}){
   if(name==="plus"){count=Math.min(12,count+1);render();return}
   if(name==="start"){
    if(phase==="setup"){
-    gameMode=enableMimikyu?"manual":"simple";if(playMethod==="handoff"){void begin();return}if(busy)return;busy=true;error="";render();void (async()=>{try{const room=await gateway.createRoom({gmMode:gmJoins?"playing":"dedicated",maxPlayers:count,difficulty:level,conversation:mode,talkSeconds:duration,enableMimikyu});if(destroyed)return;if(!/^[a-f0-9]{64}$/.test(room.invite))throw Error("招待キーが不正です");roomLink=new URL("./zoroark-join.html",location.href).href+"#"+room.invite;roomId=room.roomId;roomMax=count;if(gmJoins){if(!room.hostGuestId||!room.hostSession||!room.hostDevice)throw Error("主催者の参加情報がありません");sessionStorage.setItem("zg-host:"+roomId,JSON.stringify({guestId:room.hostGuestId,session:room.hostSession,device:room.hostDevice,expiresAt:room.expiresAt}));}phase="room-lobby";const list=await gateway.roomAction({action:"list",roomId});roomParticipants=list.participants||[]}catch(e){error=e.message||"ルーム作成に失敗しました"}finally{busy=false;render()}})();return;
+    gameMode=enableMimikyu?"manual":"simple";if(playMethod==="handoff"){void begin();return}if(busy)return;busy=true;error="";render();void (async()=>{try{const room=await gateway.createRoom({gmMode:gmJoins?"playing":"dedicated",maxPlayers:count,difficulty:level,conversation:mode,talkSeconds:duration,enableMimikyu});if(destroyed)return;if(!/^[a-f0-9]{64}$/.test(room.invite))throw Error("招待キーが不正です");roomLink=new URL("./zoroark-join.html",location.href).href+"#"+room.invite;roomId=room.roomId;roomMax=count;saveRoom();if(gmJoins){if(!room.hostGuestId||!room.hostSession||!room.hostDevice)throw Error("主催者の参加情報がありません");sessionStorage.setItem("zg-host:"+roomId,JSON.stringify({guestId:room.hostGuestId,session:room.hostSession,device:room.hostDevice,expiresAt:room.expiresAt}));}phase="room-lobby";const list=await gateway.roomAction({action:"list",roomId});roomParticipants=list.participants||[];saveRoom()}catch(e){error=e.message||"ルーム作成に失敗しました"}finally{busy=false;render()}})();return;
    }
    // A completed handoff game should start the next round with the same settings.
    // Also handles the results summary (if reached) without returning to setup.
@@ -255,15 +258,15 @@ export function mountZoroark({host,gateway,onBack,onNotebook}){
   if(name==="retryRound"&&phase==="round-error"){void begin();return}
   if(name==="backGm"&&(phase==="round-error"||phase==="setup")){phase="gm-choice";error="";render();return}
   if(name==="chooseHandoff"&&phase==="method-select"){playMethod="handoff";phase="gm-choice";render();return}
-  if(phase==="room-lobby"&&(name==="refreshRoom"||/^(approve|reject):[a-f0-9-]{36}$/i.test(name))){if(busy)return;busy=true;error="";render();const [op,guestId]=name.split(":");void (async()=>{try{const result=await gateway.roomAction({action:op==="refreshRoom"?"list":op,roomId,guestId});roomParticipants=result.participants||[]}catch(e){error=e.message||"参加者を更新できません"}finally{busy=false;render()}})();return}
+  if(phase==="room-lobby"&&(name==="refreshRoom"||/^(approve|reject):[a-f0-9-]{36}$/i.test(name))){if(busy)return;busy=true;error="";render();const [op,guestId]=name.split(":");void (async()=>{try{const result=await gateway.roomAction({action:op==="refreshRoom"?"list":op,roomId,guestId});roomParticipants=result.participants||[];saveRoom()}catch(e){error=e.message||"参加者を更新できません"}finally{busy=false;render()}})();return}
   if(name==="closeRoom"&&phase==="room-lobby"&&!busy){
    if(!confirm("ルームを閉鎖しますか？参加者は再入室できなくなります。"))return;
    busy=true;error="";render();const closingId=roomId;
-   void (async()=>{try{const result=await gateway.roomAction({action:"close",roomId:closingId});if(result.status!=="ended"||result.roomId!==closingId)throw Error("閉鎖を確認できません");try{sessionStorage.removeItem("zg-host:"+closingId)}catch{}roomId="";roomLink="";roomParticipants=[];roomMax=0;phase="method-select";}catch(e){error=e.message||"ルームを閉鎖できません"}finally{busy=false;render()}})();return;
+   void (async()=>{try{const result=await gateway.roomAction({action:"close",roomId:closingId});if(result.status!=="ended"||result.roomId!==closingId)throw Error("閉鎖を確認できません");try{sessionStorage.removeItem("zg-host:"+closingId)}catch{}roomId="";roomLink="";roomParticipants=[];roomMax=0;saveRoom();phase="method-select";}catch(e){error=e.message||"ルームを閉鎖できません"}finally{busy=false;render()}})();return;
   }
   if(name==="roomMenu"&&phase==="room-lobby"&&!busy){phase="method-select";error="";render();return}
   if(name==="copyRoom"&&phase==="room-lobby"){void navigator.clipboard.writeText(roomLink);return}
-  if(name==="chooseRoom"&&phase==="method-select"){playMethod="room";phase=roomId?"room-lobby":"gm-choice";render();return}
+  if(name==="chooseRoom"&&phase==="method-select"){playMethod="room";phase=roomId?"room-lobby":"gm-choice";render();if(roomId){const id=roomId;void gateway.roomAction({action:"list",roomId:id}).then(result=>{if(!destroyed&&roomId===id){roomParticipants=result.participants||[];saveRoom();render()}}).catch(()=>{if(!destroyed&&roomId===id){error="ルームの状態を確認できません。参加者一覧を更新してください。";render()}})}return}
   if(name==="backMethod"){backMethod();return}
   if((name==="gmDedicated"||name==="gmPlaying")&&phase==="gm-choice"&&(playMethod==="handoff"||playMethod==="room")){gmJoins=name==="gmPlaying";phase="setup";error="";render();return}
   if(name==="show"){visible=true;render();return}
