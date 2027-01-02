@@ -1,3 +1,18 @@
+export function medalAnnouncements(state){
+ const root=document.createElement("div");
+ const add=(tag,value)=>{const e=document.createElement(tag);e.textContent=value;root.append(e)};
+ if(Array.isArray(state?.midpoint)){
+  add("h3","📣 疑惑速報！");
+  add("p",state.midpoint.length?"最も疑われているのは "+state.midpoint.join("・")+"番！":"まだ疑惑メダルは投げられていません");
+  add("p","投票者・獲得枚数は秘密");
+ }
+ if(state?.finalized&&Array.isArray(state.finalTotals)){
+  add("h3","🪙 疑惑メダル集計");
+  for(const p of state.finalTotals)add("p",p.number+"番："+p.total+"枚");
+  add("p","投票者と投票先の組み合わせは非公開です。");
+ }
+ return root;
+}
 // Shared private medal controls for QR guests and playing hosts.
 export function mountRoomMedals(root,call){
  let busy=false, state=null, pending=null, generation=0;
@@ -5,6 +20,7 @@ export function mountRoomMedals(root,call){
  function render(){
   root.replaceChildren();if(!state)return;
   root.append(el("h3","🪙 疑惑メダル"),el("p","残り "+state.remaining+" / 3枚"));
+  root.append(medalAnnouncements(state));
   if(state.finalized){root.append(el("p","受付終了"));return}
   if(!state.remaining&&!pending)return;
   root.append(el("p","投票先は非公開。確定後は取消できません。"));
